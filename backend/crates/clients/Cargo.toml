@@ -1,0 +1,27 @@
+[package]
+name = "profcost-clients"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+hex = "0.4.3"
+http = "1"
+httpdate = "1.0.3"
+profcost-core = { version = "0.1.0", path = "../core" }
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "json"] }
+secrecy = "0.10.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order", "float_roundtrip"] }
+sha1 = "0.11.0"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["formatting", "parsing"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "fs", "time", "sync"] }
+tracing = "0.1.44"
+web-push-native = "0.6.0"
+
+[lints]
+workspace = true

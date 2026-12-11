@@ -1,0 +1,31 @@
+{
+  "apiKey": "PASTE_YOUR_UNDERMINE_API_KEY_HERE",
+  "region": "euf",
+  "realm": "pvp-alliance",
+  "host": "0.0.0.0",
+  "port": 8000,
+  "trackerEnabled": true,
+  "trackerMaxItems": 100,
+  "trackerReservePoints": 50,
+  "marketEnabled": true,
+  "marketBackfillPerHour": 1500,
+  "marketTrackMinSoldPerDay": 0.5,
+  "marketTrackMax": 1000,
+  "bnetEnabled": false,
+  "bnetClientId": "YOUR_BLIZZARD_CLIENT_ID",
+  "bnetClientSecret": "YOUR_BLIZZARD_CLIENT_SECRET",
+  "bnetRegion": "eu",
+  "bnetNamespace": "dynamic-forever-eu",
+  "bnetRuleset": 1,
+  "bnetAuctionHouse": 110,
+  "primaryHouse": "alliance",
+  "houses": [
+    {"key": "alliance", "name": "Alliance", "side": "A", "bnetAuctionHouse": 110, "realm": "pvp-alliance", "cut": 0.05},
+    {"key": "neutral", "name": "Blackwater", "side": "N", "bnetAuctionHouse": 116, "realm": "pvp-neutral", "cut": 0.15},
+    {"key": "horde", "name": "Horde", "side": "H", "bnetAuctionHouse": 113, "realm": "pvp-horde", "cut": 0.05, "enabled": false}
+  ],
+  "characters": ["First-Surname"],
+  "watchItems": [],
+  "pushEnabled": true,
+  "pushContact": "mailto:you@example.com"
+}

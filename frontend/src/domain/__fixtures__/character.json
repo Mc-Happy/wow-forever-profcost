@@ -1,0 +1,1351 @@
+{
+  "slug": "testy-fixture",
+  "fetchedAt": 1796090000,
+  "profile": {
+    "name": "Testy",
+    "surname": "Fixture",
+    "level": 34,
+    "faction": {
+      "type": "ALLIANCE",
+      "name": "Alliance"
+    },
+    "race": {
+      "name": "Night Elf",
+      "id": 4
+    },
+    "character_class": {
+      "name": "Hunter",
+      "id": 3
+    }
+  },
+  "equipment": {
+    "equipped_items": [
+      {
+        "item": {
+          "id": 6204
+        },
+        "slot": {
+          "type": "HEAD",
+          "name": "Head"
+        },
+        "quantity": 1,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Tribal Worg Helm",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "HEAD",
+          "name": "Head"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+7 Intellect"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+8 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+7 Spirit"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 286984
+        },
+        "slot": {
+          "type": "NECK",
+          "name": "Neck"
+        },
+        "quantity": 1,
+        "context": 1,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Mark of the Marsh",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Miscellaneous",
+          "id": 0
+        },
+        "inventory_type": {
+          "type": "NECK",
+          "name": "Neck"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+8 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+5 Strength"
+            }
+          }
+        ],
+        "is_subclass_hidden": true
+      },
+      {
+        "item": {
+          "id": 273047
+        },
+        "slot": {
+          "type": "SHOULDER",
+          "name": "Shoulders"
+        },
+        "quantity": 1,
+        "context": 1,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Unstable Crystalline Shoulderpads",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "SHOULDER",
+          "name": "Shoulder"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+9 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+6 Stamina"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+2 Mana Regeneration per 5 sec"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 3342
+        },
+        "slot": {
+          "type": "SHIRT",
+          "name": "Shirt"
+        },
+        "quantity": 1,
+        "context": 11,
+        "quality": {
+          "type": "COMMON",
+          "name": "Common"
+        },
+        "name": "Captain Sander's Shirt",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Miscellaneous",
+          "id": 0
+        },
+        "inventory_type": {
+          "type": "BODY",
+          "name": "Shirt"
+        },
+        "is_subclass_hidden": true,
+        "stats": []
+      },
+      {
+        "item": {
+          "id": 7374
+        },
+        "enchantments": [
+          {
+            "display_string": "Enchanted: Attack Power +6 and Armor +24",
+            "source_item": {
+              "name": "Forceful Heavy Armor Kit",
+              "id": 252453
+            },
+            "enchantment_id": 8486,
+            "enchantment_slot": {
+              "id": 0,
+              "type": "PERMANENT"
+            }
+          }
+        ],
+        "slot": {
+          "type": "CHEST",
+          "name": "Chest"
+        },
+        "quantity": 1,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Dusky Leather Armor",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "CHEST",
+          "name": "Chest"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+14 Agility"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 4257
+        },
+        "slot": {
+          "type": "WAIST",
+          "name": "Waist"
+        },
+        "quantity": 1,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Green Leather Belt",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "WAIST",
+          "name": "Waist"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+6 Intellect"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+6 Agility"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 7373
+        },
+        "enchantments": [
+          {
+            "display_string": "Enchanted: Attack Power +6 and Armor +24",
+            "source_item": {
+              "name": "Forceful Heavy Armor Kit",
+              "id": 252453
+            },
+            "enchantment_id": 8486,
+            "enchantment_slot": {
+              "id": 0,
+              "type": "PERMANENT"
+            }
+          }
+        ],
+        "slot": {
+          "type": "LEGS",
+          "name": "Legs"
+        },
+        "quantity": 1,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Dusky Leather Leggings",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "LEGS",
+          "name": "Legs"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+13 Agility"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 1121
+        },
+        "enchantments": [
+          {
+            "display_string": "Enchanted: Attack Power +6 and Armor +24",
+            "source_item": {
+              "name": "Forceful Heavy Armor Kit",
+              "id": 252453
+            },
+            "enchantment_id": 8486,
+            "enchantment_slot": {
+              "id": 0,
+              "type": "PERMANENT"
+            }
+          }
+        ],
+        "slot": {
+          "type": "FEET",
+          "name": "Feet"
+        },
+        "quantity": 1,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Feet of the Lynx",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "FEET",
+          "name": "Feet"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+8 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+3 Strength"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 7378
+        },
+        "slot": {
+          "type": "WRIST",
+          "name": "Wrist"
+        },
+        "quantity": 1,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Dusky Bracers",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "WRIST",
+          "name": "Wrist"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+8 Agility"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 7443
+        },
+        "enchantments": [
+          {
+            "display_string": "Enchanted: Attack Power +6 and Armor +24",
+            "source_item": {
+              "name": "Forceful Heavy Armor Kit",
+              "id": 252453
+            },
+            "enchantment_id": 8486,
+            "enchantment_slot": {
+              "id": 0,
+              "type": "PERMANENT"
+            }
+          }
+        ],
+        "slot": {
+          "type": "HANDS",
+          "name": "Hands"
+        },
+        "quantity": 1,
+        "context": 1,
+        "bonus_list": [12724],
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Sentinel Gloves of the Falcon",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Leather",
+          "id": 2
+        },
+        "inventory_type": {
+          "type": "HAND",
+          "name": "Hands"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+7 Intellect"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+7 Agility"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 270053
+        },
+        "slot": {
+          "type": "FINGER_1",
+          "name": "Ring 1"
+        },
+        "quantity": 1,
+        "context": 11,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Ring of Ruin",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Miscellaneous",
+          "id": 0
+        },
+        "inventory_type": {
+          "type": "FINGER",
+          "name": "Finger"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+6 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+4 Strength"
+            }
+          }
+        ],
+        "is_subclass_hidden": true
+      },
+      {
+        "item": {
+          "id": 2933
+        },
+        "slot": {
+          "type": "FINGER_2",
+          "name": "Ring 2"
+        },
+        "quantity": 1,
+        "context": 11,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Seal of Wrynn",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Miscellaneous",
+          "id": 0
+        },
+        "inventory_type": {
+          "type": "FINGER",
+          "name": "Finger"
+        },
+        "unique_equipped": "Unique-Equipped",
+        "stats": [
+          {
+            "display": {
+              "display_string": "+4 Intellect"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+3 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+3 Strength"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+4 Stamina"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+3 Spirit"
+            }
+          }
+        ],
+        "is_subclass_hidden": true
+      },
+      {
+        "item": {
+          "id": 273840
+        },
+        "slot": {
+          "type": "TRINKET_1",
+          "name": "Trinket 1"
+        },
+        "quantity": 1,
+        "context": 1,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Cursed Murloc Eye",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Miscellaneous",
+          "id": 0
+        },
+        "inventory_type": {
+          "type": "TRINKET",
+          "name": "Trinket"
+        },
+        "unique_equipped": "Unique-Equipped",
+        "spells": [
+          {
+            "spell": {
+              "name": "Cursed Murloc Eye",
+              "id": 1292674
+            },
+            "description": "Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."
+          }
+        ],
+        "is_subclass_hidden": true,
+        "stats": []
+      },
+      {
+        "item": {
+          "id": 280766
+        },
+        "slot": {
+          "type": "TRINKET_2",
+          "name": "Trinket 2"
+        },
+        "quantity": 1,
+        "context": 11,
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Satchel of Potions",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Miscellaneous",
+          "id": 0
+        },
+        "inventory_type": {
+          "type": "TRINKET",
+          "name": "Trinket"
+        },
+        "spells": [
+          {
+            "spell": {
+              "name": "Satchel of Potions",
+              "id": 1309685
+            },
+            "description": "Use: Reach into the bag and hope for the best. (10 Min Cooldown)"
+          }
+        ],
+        "description": "Not every potion is meant for consumption.",
+        "is_subclass_hidden": true,
+        "stats": []
+      },
+      {
+        "item": {
+          "id": 9890
+        },
+        "slot": {
+          "type": "BACK",
+          "name": "Back"
+        },
+        "quantity": 1,
+        "context": 1,
+        "bonus_list": [12728],
+        "quality": {
+          "type": "UNCOMMON",
+          "name": "Uncommon"
+        },
+        "name": "Huntsman's Cape of Agility",
+        "item_class": {
+          "name": "Armor",
+          "id": 4
+        },
+        "item_subclass": {
+          "name": "Cloth",
+          "id": 1
+        },
+        "inventory_type": {
+          "type": "CLOAK",
+          "name": "Back"
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+8 Agility"
+            }
+          }
+        ],
+        "is_subclass_hidden": true
+      },
+      {
+        "item": {
+          "id": 273037
+        },
+        "slot": {
+          "type": "MAIN_HAND",
+          "name": "Main Hand"
+        },
+        "quantity": 1,
+        "context": 1,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Felbough Arm",
+        "item_class": {
+          "name": "Weapon",
+          "id": 2
+        },
+        "item_subclass": {
+          "name": "Polearm",
+          "id": 6
+        },
+        "inventory_type": {
+          "type": "TWOHWEAPON",
+          "name": "Two-Hand"
+        },
+        "weapon": {
+          "damage": {
+            "min_value": 69,
+            "max_value": 104,
+            "display_string": "69 - 104 Damage",
+            "damage_class": {
+              "type": "PHYSICAL",
+              "name": "Physical"
+            }
+          },
+          "attack_speed": {
+            "value": 3000,
+            "display_string": "Speed 3.00"
+          },
+          "dps": {
+            "value": 28.83333,
+            "display_string": "(28.8 damage per second)"
+          }
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+10 Agility"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+10 Hit"
+            }
+          },
+          {
+            "display": {
+              "display_string": "+9 Nature Resistance"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 273029
+        },
+        "enchantments": [
+          {
+            "display_string": "Enchanted: Scope (+5 Damage)",
+            "source_item": {
+              "name": "Deadly Scope",
+              "id": 10546
+            },
+            "enchantment_id": 663,
+            "enchantment_slot": {
+              "id": 0,
+              "type": "PERMANENT"
+            }
+          }
+        ],
+        "slot": {
+          "type": "RANGED",
+          "name": "Ranged"
+        },
+        "quantity": 1,
+        "context": 1,
+        "quality": {
+          "type": "RARE",
+          "name": "Rare"
+        },
+        "name": "Golemsight Long Gun",
+        "item_class": {
+          "name": "Weapon",
+          "id": 2
+        },
+        "item_subclass": {
+          "name": "Gun",
+          "id": 3
+        },
+        "inventory_type": {
+          "type": "RANGEDRIGHT",
+          "name": "Ranged"
+        },
+        "weapon": {
+          "damage": {
+            "min_value": 29,
+            "max_value": 54,
+            "display_string": "29 - 54 Damage",
+            "damage_class": {
+              "type": "PHYSICAL",
+              "name": "Physical"
+            }
+          },
+          "attack_speed": {
+            "value": 2500,
+            "display_string": "Speed 2.50"
+          },
+          "dps": {
+            "value": 16.6,
+            "display_string": "(16.6 damage per second)"
+          }
+        },
+        "stats": [
+          {
+            "display": {
+              "display_string": "+6 Agility"
+            }
+          }
+        ]
+      },
+      {
+        "item": {
+          "id": 3033
+        },
+        "slot": {
+          "type": "AMMO",
+          "name": "Ammo"
+        },
+        "quality": {
+          "type": "COMMON",
+          "name": "Common"
+        },
+        "name": "Solid Shot",
+        "item_class": {
+          "name": "Projectile",
+          "id": 6
+        },
+        "item_subclass": {
+          "name": "Bullet",
+          "id": 3
+        },
+        "inventory_type": {
+          "type": "AMMO",
+          "name": "Ammo"
+        },
+        "weapon": {
+          "damage": {
+            "min_value": 7,
+            "max_value": 8,
+            "display_string": "Adds 7.5 damage per second",
+            "damage_class": {
+              "type": "PHYSICAL",
+              "name": "Physical"
+            }
+          }
+        },
+        "stats": []
+      }
+    ]
+  },
+  "statistics": {
+    "health": 948,
+    "power": 1590,
+    "power_type": {
+      "name": "Mana",
+      "id": 0
+    },
+    "speed": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "strength": {
+      "base": 33,
+      "effective": 48
+    },
+    "agility": {
+      "base": 74,
+      "effective": 188
+    },
+    "intellect": {
+      "base": 40,
+      "effective": 64
+    },
+    "stamina": {
+      "base": 53,
+      "effective": 63
+    },
+    "melee_crit": {
+      "rating_bonus": 0.0,
+      "value": 11.462,
+      "rating_normalized": 0
+    },
+    "melee_haste": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "mastery": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "bonus_armor": 96,
+    "lifesteal": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "versatility": 0.0,
+    "versatility_damage_done_bonus": 0.0,
+    "versatility_healing_done_bonus": 0.0,
+    "versatility_damage_taken_bonus": 0.0,
+    "avoidance": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "attack_power": 372,
+    "main_hand_damage_min": 148.7143,
+    "main_hand_damage_max": 183.7143,
+    "main_hand_speed": 3.0,
+    "main_hand_dps": 55.404766,
+    "off_hand_damage_min": 27.07143,
+    "off_hand_damage_max": 27.07143,
+    "off_hand_speed": 2.0,
+    "off_hand_dps": 13.535715,
+    "spell_power": 0,
+    "spell_penetration": 0,
+    "spell_crit": {
+      "rating_bonus": 0.0,
+      "value": 10.392,
+      "rating_normalized": 0
+    },
+    "mana_regen": 67.0,
+    "mana_regen_combat": 2.0,
+    "armor": {
+      "base": 96,
+      "effective": 1075
+    },
+    "dodge": {
+      "rating_bonus": 0.0,
+      "value": 14.283999,
+      "rating_normalized": 0
+    },
+    "parry": {
+      "rating_bonus": 0.0,
+      "value": 4.56,
+      "rating_normalized": 0
+    },
+    "block": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "ranged_crit": {
+      "rating_bonus": 0.0,
+      "value": 11.702001,
+      "rating_normalized": 0
+    },
+    "ranged_haste": {
+      "rating_bonus": 0.0,
+      "value": 12.0,
+      "rating_normalized": 0
+    },
+    "spell_haste": {
+      "rating_bonus": 0.0,
+      "value": 0.0,
+      "rating_normalized": 0
+    },
+    "spirit": {
+      "base": 44,
+      "effective": 54
+    },
+    "defense": {
+      "base": 159,
+      "effective": 159
+    },
+    "fire_resistance": {
+      "base": 0,
+      "effective": 0
+    },
+    "shadow_resistance": {
+      "base": 0,
+      "effective": 0
+    },
+    "nature_resistance": {
+      "base": 9,
+      "effective": 9
+    },
+    "arcane_resistance": {
+      "base": 0,
+      "effective": 0
+    },
+    "frost_resistance": {
+      "base": 0,
+      "effective": 0
+    },
+    "movement_speed": 102.0,
+    "ranged_attack_power": 512,
+    "ranged_damage_min": 144.42859,
+    "ranged_damage_max": 169.42859,
+    "expertise": 0.0,
+    "off_hand_expertise": 0.0,
+    "armor_penetration": 0.0,
+    "spell_healing": 0,
+    "melee_hit": {
+      "rating_bonus": 1.0,
+      "value": 1.0,
+      "rating_normalized": 10
+    },
+    "off_hand_hit": {
+      "rating_bonus": 1.0,
+      "value": 1.0,
+      "rating_normalized": 10
+    },
+    "ranged_hit": {
+      "rating_bonus": 1.0,
+      "value": 1.0,
+      "rating_normalized": 10
+    },
+    "spell_hit": {
+      "rating_bonus": 1.0,
+      "value": 1.0,
+      "rating_normalized": 10
+    }
+  },
+  "specializations": {
+    "specialization_groups": [
+      {
+        "is_active": true,
+        "specializations": [
+          {
+            "specialization": {
+              "name": "Beast Mastery",
+              "id": 50
+            },
+            "spent_points": 12,
+            "talents": [
+              {
+                "talent_rank": 5
+              },
+              {
+                "talent_rank": 3
+              },
+              {
+                "talent_rank": 2
+              },
+              {
+                "talent_rank": 2
+              }
+            ]
+          },
+          {
+            "specialization": {
+              "name": "Marksmanship",
+              "id": 163
+            },
+            "spent_points": 17,
+            "talents": [
+              {
+                "talent_rank": 5
+              },
+              {
+                "talent_rank": 3
+              },
+              {
+                "talent_rank": 5
+              },
+              {
+                "talent_rank": 2
+              },
+              {
+                "talent_rank": 1
+              },
+              {
+                "talent_rank": 1
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "professions": {
+    "primaries": [
+      {
+        "profession": {
+          "name": "Alchemy",
+          "id": 171
+        },
+        "tiers": [
+          {
+            "skill_points": 225,
+            "max_skill_points": 225,
+            "tier": {
+              "name": "Alchemy",
+              "id": 2937
+            },
+            "known_recipes": [
+              {
+                "name": "Minor Discolored Healing Potion",
+                "id": 2907
+              },
+              {
+                "name": "Elixir of Wisdom",
+                "id": 1814
+              },
+              {
+                "name": "Lesser Mana Potion",
+                "id": 1816
+              },
+              {
+                "name": "Lesser Troll's Blood Elixir",
+                "id": 1819
+              },
+              {
+                "name": "Elixir of Lesser Defense",
+                "id": 1820
+              },
+              {
+                "name": "Elixir of Lesser Agility",
+                "id": 1821
+              },
+              {
+                "name": "Elixir of Ogre Strength",
+                "id": 1822
+              },
+              {
+                "name": "Minor Troll's Blood Elixir",
+                "id": 1832
+              },
+              {
+                "name": "Elixir of Lesser Fortitude",
+                "id": 1933
+              },
+              {
+                "name": "Troll's Blood Elixir",
+                "id": 1934
+              },
+              {
+                "name": "Mana Potion",
+                "id": 1935
+              },
+              {
+                "name": "Elixir of Minor Strength",
+                "id": 1378
+              },
+              {
+                "name": "Minor Mana Potion",
+                "id": 1379
+              },
+              {
+                "name": "Elixir of Minor Fortitude",
+                "id": 1382
+              },
+              {
+                "name": "Elixir of Agility",
+                "id": 5997
+              },
+              {
+                "name": "Free Action Potion",
+                "id": 4004
+              },
+              {
+                "name": "Elixir of Minor Defense",
+                "id": 4178
+              },
+              {
+                "name": "Mana Well",
+                "id": 52646
+              },
+              {
+                "name": "Cerulean Dye",
+                "id": 54453
+              },
+              {
+                "name": "Lesser Cleric's Elixir",
+                "id": 54538
+              },
+              {
+                "name": "Lesser Mageblood Elixir",
+                "id": 54547
+              },
+              {
+                "name": "Lesser Arcane Elixir",
+                "id": 54549
+              },
+              {
+                "name": "Greater Discolored Healing Potion",
+                "id": 54199
+              },
+              {
+                "name": "Minor Arcane Elixir",
+                "id": 54210
+              },
+              {
+                "name": "Elixir of Minor Force",
+                "id": 54211
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "profession": {
+          "name": "Herbalism",
+          "id": 182
+        },
+        "tiers": [
+          {
+            "skill_points": 225,
+            "max_skill_points": 300,
+            "tier": {
+              "name": "Herbalism",
+              "id": 2944
+            },
+            "known_recipes": [
+              {
+                "name": "Herbalism",
+                "id": 6216
+              },
+              {
+                "name": "Herbalism",
+                "id": 1419
+              },
+              {
+                "name": "Herbalism",
+                "id": 54117
+              },
+              {
+                "name": "Incense Candle",
+                "id": 52642
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "secondaries": [
+      {
+        "profession": {
+          "name": "Cooking",
+          "id": 185
+        },
+        "tiers": [
+          {
+            "skill_points": 5,
+            "max_skill_points": 75,
+            "tier": {
+              "name": "Cooking",
+              "id": 2939
+            },
+            "known_recipes": [
+              {
+                "name": "Charred Wolf Meat",
+                "id": 1535
+              },
+              {
+                "name": "Roasted Boar Meat",
+                "id": 1537
+              },
+              {
+                "name": "Brilliant Smallfish",
+                "id": 4353
+              },
+              {
+                "name": "Herb Baked Egg",
+                "id": 4786
+              },
+              {
+                "name": "Basic Campfire",
+                "id": 52640
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "profession": {
+          "name": "Fishing",
+          "id": 356
+        },
+        "tiers": [
+          {
+            "skill_points": 26,
+            "max_skill_points": 75,
+            "tier": {
+              "name": "Fishing",
+              "id": 2943
+            },
+            "known_recipes": [
+              {
+                "name": "Fishing",
+                "id": 4344
+              },
+              {
+                "name": "Fish Bowl",
+                "id": 52639
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "profession": {
+          "name": "First Aid",
+          "id": 129
+        },
+        "tiers": [
+          {
+            "skill_points": 225,
+            "max_skill_points": 225,
+            "tier": {
+              "name": "First Aid",
+              "id": 2942
+            },
+            "known_recipes": [
+              {
+                "name": "Heavy Silk Bandage",
+                "id": 4415
+              },
+              {
+                "name": "Linen Bandage",
+                "id": 1838
+              },
+              {
+                "name": "Heavy Linen Bandage",
+                "id": 1839
+              },
+              {
+                "name": "Wool Bandage",
+                "id": 1840
+              },
+              {
+                "name": "First Aid Kit",
+                "id": 52641
+              },
+              {
+                "name": "Minor Healing Potion",
+                "id": 54191
+              },
+              {
+                "name": "Lesser Healing Potion",
+                "id": 54192
+              },
+              {
+                "name": "Healing Potion",
+                "id": 54193
+              },
+              {
+                "name": "Greater Healing Potion",
+                "id": 54194
+              },
+              {
+                "name": "Simple Poultice",
+                "id": 55747
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

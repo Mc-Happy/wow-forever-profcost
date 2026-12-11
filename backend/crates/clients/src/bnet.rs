@@ -1,0 +1,388 @@
+//! Blizzard Battle.net API client for the WoW Forever auction houses (`bnet.py`).
+//!
+//! * Token: OAuth client credentials, valid 24 h; renewed an hour before expiry or right away on a 401.
+//! * Routes (undocumented): ruleset index → ruleset → auctions index → the configured AH's `key.href` → items feed
+//!   and its `commodities` feed. Polled with If-Modified-Since, so an unchanged snapshot costs a tiny 304.
+use crate::http::{Http, HttpError, Response};
+use base64::Engine;
+use profcost_core::auction::Auction;
+use profcost_core::{clock, py::Num};
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::{Value, json};
+
+pub const TOKEN_URL: &str = "https://oauth.battle.net/token";
+pub const TOKEN_MARGIN: f64 = 3600.0;
+pub const DISCOVER_TTL: f64 = 6.0 * 3600.0;
+
+#[derive(Debug, thiserror::Error)]
+pub enum BnetError {
+    #[error("{0}")]
+    Api(String),
+    #[error(transparent)]
+    Http(#[from] HttpError),
+    #[error("bad JSON from Battle.net: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+fn time_left(v: Option<&str>) -> i64 {
+    match v {
+        Some("SHORT") => 0,
+        Some("MEDIUM") => 1,
+        Some("LONG") => 2,
+        Some("VERY_LONG") => 3,
+        _ => 1,
+    }
+}
+
+pub struct Snapshot {
+    pub ts: Num,
+    pub last_modified: String,
+    pub auctions: Vec<Auction>,
+}
+
+pub struct BnetClient {
+    client_id: SecretString,
+    client_secret: SecretString,
+    pub region: String,
+    pub namespace: String,
+    pub ruleset: i64,
+    base: String,
+    token: Option<SecretString>,
+    pub token_expires: f64,
+    pub requests: u64,
+}
+
+/// One auction house's feed (several houses share one client and its token).
+#[derive(Debug, Clone, Default)]
+pub struct HouseFeed {
+    pub auction_house: i64,
+    items_href: Option<String>,
+    commodities_href: Option<String>,
+    pub ah_name: Option<String>,
+    discovered_at: f64,
+    pub last_modified: Option<String>,
+}
+
+impl HouseFeed {
+    pub fn new(auction_house: i64) -> Self {
+        HouseFeed { auction_house, ..Default::default() }
+    }
+
+    pub fn discovered(&self) -> bool {
+        self.items_href.is_some()
+    }
+}
+
+impl std::fmt::Debug for BnetClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BnetClient").field("region", &self.region).field("namespace", &self.namespace).finish_non_exhaustive()
+    }
+}
+
+impl BnetClient {
+    pub fn new(client_id: SecretString, client_secret: SecretString, region: &str, namespace: &str, ruleset: i64) -> Self {
+        BnetClient {
+            client_id,
+            client_secret,
+            region: region.into(),
+            namespace: namespace.into(),
+            ruleset,
+            base: format!("https://{region}.api.blizzard.com"),
+            token: None,
+            token_expires: 0.0,
+            requests: 0,
+        }
+    }
+
+    /// The current access token (for the static build's leak guard).
+    pub fn token_value(&self) -> Option<String> {
+        self.token.as_ref().map(|t| t.expose_secret().to_string())
+    }
+
+    async fn token(&mut self, http: &Http, force: bool) -> Result<String, BnetError> {
+        if force || self.token.is_none() || clock::now() > self.token_expires - TOKEN_MARGIN {
+            let basic = base64::engine::general_purpose::STANDARD.encode(format!(
+                "{}:{}",
+                self.client_id.expose_secret(),
+                self.client_secret.expose_secret()
+            ));
+            let resp = http
+                .request(
+                    TOKEN_URL,
+                    &[
+                        ("Authorization", format!("Basic {basic}")),
+                        ("Content-Type", "application/x-www-form-urlencoded".into()),
+                        ("User-Agent", "profcost/1.0".into()),
+                    ],
+                    Some("grant_type=client_credentials"),
+                    30,
+                )
+                .await?;
+            self.requests += 1;
+            if resp.status != 200 {
+                return Err(BnetError::Api(format!("token request failed: HTTP {}", resp.status)));
+            }
+            let d: Value = serde_json::from_slice(&resp.body)?;
+            let tok = d
+                .get("access_token")
+                .and_then(Value::as_str)
+                .ok_or_else(|| BnetError::Api("token response without access_token".into()))?;
+            self.token = Some(SecretString::from(tok.to_string()));
+            self.token_expires = clock::now() + d.get("expires_in").and_then(Value::as_f64).unwrap_or(86399.0).trunc();
+        }
+        Ok(self.token.as_ref().expect("token").expose_secret().to_string())
+    }
+
+    /// GET with the bearer token; one retry with a fresh token on 401.
+    pub async fn get(&mut self, http: &Http, url: &str, if_modified_since: Option<&str>) -> Result<Response, BnetError> {
+        let url = if url.contains("namespace=") {
+            url.to_string()
+        } else {
+            format!("{url}{}namespace={}", if url.contains('?') { "&" } else { "?" }, self.namespace)
+        };
+        let mut last = None;
+        for attempt in 0..2 {
+            let tok = self.token(http, attempt == 1).await?;
+            let mut hdrs = vec![("Authorization", format!("Bearer {tok}")), ("User-Agent", "profcost/1.0".to_string())];
+            if let Some(ims) = if_modified_since {
+                hdrs.push(("If-Modified-Since", ims.to_string()));
+            }
+            let resp = http.request(&url, &hdrs, None, 180).await?;
+            self.requests += 1;
+            if resp.status != 401 {
+                return Ok(resp);
+            }
+            last = Some(resp);
+        }
+        Ok(last.expect("two attempts"))
+    }
+
+    async fn get_json(&mut self, http: &Http, url: &str) -> Result<Value, BnetError> {
+        let resp = self.get(http, url, None).await?;
+        if resp.status != 200 {
+            let path = url.split('?').next().unwrap_or(url).splitn(4, '/').nth(3).map(|p| format!("/{p}")).unwrap_or_default();
+            return Err(BnetError::Api(format!("HTTP {} for {path}", resp.status)));
+        }
+        Ok(serde_json::from_slice(&resp.body)?)
+    }
+
+    /// Every auction house of the configured ruleset: (id, English name).
+    pub async fn list_houses(&mut self, http: &Http) -> Result<Vec<(i64, Option<String>)>, BnetError> {
+        let auc_idx = self.auctions_index(http).await?;
+        Ok(auc_idx
+            .get("auctions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|x| (x.get("id").and_then(Value::as_i64).unwrap_or(-1), name_of(x.get("name"))))
+            .collect())
+    }
+
+    async fn auctions_index(&mut self, http: &Http) -> Result<Value, BnetError> {
+        let base = self.base.clone();
+        let idx = self.get_json(http, &format!("{base}/data/wow/ruleset/index")).await?;
+        let id_of = |v: &Value| v.get("id").and_then(Value::as_i64).unwrap_or(-1);
+        let rs = idx
+            .get("rulesets")
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|r| id_of(r) == self.ruleset))
+            .cloned()
+            .ok_or_else(|| BnetError::Api(format!("ruleset {} not found", self.ruleset)))?;
+        let ruleset = self.get_json(http, &href(&rs, "key").ok_or_else(|| BnetError::Api("ruleset without key".into()))?).await?;
+        self.get_json(http, &href(&ruleset, "auctions").ok_or_else(|| BnetError::Api("ruleset without auctions".into()))?).await
+    }
+
+    pub async fn discover(&mut self, http: &Http, feed: &mut HouseFeed, force: bool) -> Result<(), BnetError> {
+        if !force && feed.items_href.is_some() && clock::now() - feed.discovered_at < DISCOVER_TTL {
+            return Ok(());
+        }
+        let auc_idx = self.auctions_index(http).await?;
+        let ah = auc_idx
+            .get("auctions")
+            .and_then(Value::as_array)
+            .and_then(|a| a.iter().find(|x| x.get("id").and_then(Value::as_i64) == Some(feed.auction_house)))
+            .cloned()
+            .ok_or_else(|| BnetError::Api(format!("auction house {} not in ruleset {}", feed.auction_house, self.ruleset)))?;
+        feed.items_href = href(&ah, "key");
+        feed.ah_name = name_of(ah.get("name"));
+        feed.commodities_href = None; // read from the items feed itself
+        feed.discovered_at = clock::now();
+        Ok(())
+    }
+
+    /// Items feed → auctions (unit price = buyout // quantity; no buyout = bid only).
+    pub fn parse_items(d: &Value) -> Vec<Auction> {
+        let int = |v: Option<&Value>| v.and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64)));
+        d.get("auctions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                let q = int(a.get("quantity")).filter(|q| *q != 0).unwrap_or(1);
+                let buy = int(a.get("buyout")).filter(|b| *b != 0);
+                Some(Auction {
+                    id: int(a.get("id"))?,
+                    item: int(a.get("item").and_then(|i| i.get("id")))?,
+                    qty: q,
+                    price: buy.map_or(0, |b| b.div_euclid(q)),
+                    time_left: time_left(a.get("time_left").and_then(Value::as_str)),
+                    bid_only: buy.is_none(),
+                })
+            })
+            .collect()
+    }
+
+    pub fn parse_commodities(d: &Value) -> Vec<Auction> {
+        let int = |v: Option<&Value>| v.and_then(|x| x.as_i64().or_else(|| x.as_f64().map(|f| f as i64)));
+        d.get("auctions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                Some(Auction {
+                    id: int(a.get("id"))?,
+                    item: int(a.get("item").and_then(|i| i.get("id")))?,
+                    qty: int(a.get("quantity")).filter(|q| *q != 0).unwrap_or(1),
+                    price: int(a.get("unit_price")).unwrap_or(0),
+                    time_left: time_left(a.get("time_left").and_then(Value::as_str)),
+                    bid_only: false,
+                })
+            })
+            .collect()
+    }
+
+    /// `None` when the snapshot hasn't changed (304).
+    pub async fn fetch_snapshot(&mut self, http: &Http, feed: &mut HouseFeed) -> Result<Option<Snapshot>, BnetError> {
+        self.discover(http, feed, false).await?;
+        let href = feed.items_href.clone().expect("discovered");
+        let lm_req = feed.last_modified.clone();
+        let mut resp = self.get(http, &href, lm_req.as_deref()).await?;
+        if resp.status == 304 {
+            return Ok(None);
+        }
+        if resp.status == 404 {
+            self.discover(http, feed, true).await?; // routes are undocumented and may move
+            let href = feed.items_href.clone().expect("discovered");
+            resp = self.get(http, &href, None).await?;
+        }
+        if resp.status != 200 {
+            return Err(BnetError::Api(format!("auctions feed: HTTP {}", resp.status)));
+        }
+        let lm = resp.header("Last-Modified").map(str::to_string);
+        let d: Value = serde_json::from_slice(&resp.body)?;
+        drop(resp);
+        let mut auctions = Self::parse_items(&d);
+        if let Some(h) = d.get("commodities").and_then(|c| c.get("href")).and_then(Value::as_str) {
+            feed.commodities_href = Some(h.to_string());
+        }
+        drop(d);
+        if let Some(ch) = feed.commodities_href.clone() {
+            let cr = self.get(http, &ch, None).await?;
+            if cr.status != 200 {
+                return Err(BnetError::Api(format!("commodities feed: HTTP {}", cr.status)));
+            }
+            auctions.extend(Self::parse_commodities(&serde_json::from_slice(&cr.body)?));
+        }
+        let ts = lm
+            .as_deref()
+            .and_then(|s| httpdate::parse_http_date(s).ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| Num::F(d.as_secs_f64()))
+            .unwrap_or_else(|| Num::F(clock::now()));
+        let last_modified =
+            lm.unwrap_or_else(|| httpdate::fmt_http_date(std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(ts.f())));
+        feed.last_modified = Some(last_modified.clone());
+        Ok(Some(Snapshot { ts, last_modified, auctions }))
+    }
+
+    /// A WoW Forever character by slug (`first-surname`, no realm): profile plus equipment, statistics, specializations and
+    /// professions in one object. `None` when Blizzard has no public profile (never logged out above level 10, or a typo).
+    pub async fn character(&mut self, http: &Http, slug: &str) -> Result<Option<Value>, BnetError> {
+        let ns = format!("profile-forever-{}", self.region);
+        let base = format!("{}/profile/wow/character/{}", self.base, crate::wowhead::urlencode(slug));
+        let url = |sub: &str| format!("{base}{sub}?namespace={ns}&locale=en_GB");
+        let resp = self.get(http, &url(""), None).await?;
+        match resp.status {
+            200 => {}
+            404 => return Ok(None),
+            s => return Err(BnetError::Api(format!("HTTP {s} for the character profile"))),
+        }
+        let mut out =
+            json!({"slug": slug, "fetchedAt": clock::now().trunc() as i64, "profile": serde_json::from_slice::<Value>(&resp.body)?});
+        for (key, sub) in [
+            ("equipment", "/equipment"),
+            ("statistics", "/statistics"),
+            ("specializations", "/specializations"),
+            ("professions", "/professions"),
+        ] {
+            let r = self.get(http, &url(sub), None).await?;
+            out[key] = match r.status {
+                200 => serde_json::from_slice(&r.body)?,
+                404 => Value::Null,
+                s => return Err(BnetError::Api(format!("HTTP {s} for the character {key}"))),
+            };
+        }
+        // portrait renders: optional (not every namespace serves them), never an error
+        let r = self.get(http, &url("/character-media"), None).await?;
+        out["media"] = if r.status == 200 { serde_json::from_slice(&r.body).unwrap_or(Value::Null) } else { Value::Null };
+        Ok(Some(out))
+    }
+
+    pub fn status(&self, feed: &HouseFeed) -> Value {
+        json!({"region": self.region, "namespace": self.namespace, "ruleset": self.ruleset, "auctionHouse": feed.auction_house,
+               "auctionHouseName": feed.ah_name, "tokenValidUntil": if self.token.is_some() { Some(self.token_expires.trunc() as i64) } else { None },
+               "discovered": feed.items_href.is_some(), "lastModified": feed.last_modified, "requests": self.requests})
+    }
+}
+
+fn href(v: &Value, k: &str) -> Option<String> {
+    v.get(k).and_then(|x| x.get("href")).and_then(Value::as_str).map(str::to_string)
+}
+
+/// Localized name object → English (en_GB, then en_US), or a plain string.
+fn name_of(v: Option<&Value>) -> Option<String> {
+    match v {
+        Some(Value::Object(m)) => m.get("en_GB").or_else(|| m.get("en_US")).and_then(Value::as_str).map(str::to_string),
+        Some(Value::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// Normalize "First Surname" / "first-surname" to the profile slug; `None` unless it is exactly two words of letters.
+pub fn character_slug(input: &str) -> Option<String> {
+    let lower = input.trim().to_lowercase();
+    let parts: Vec<&str> = lower.split(|c: char| c.is_whitespace() || c == '-').filter(|p| !p.is_empty()).collect();
+    (parts.len() == 2 && parts.iter().all(|p| p.chars().all(char::is_alphabetic) && p.chars().count() <= 24)).then(|| parts.join("-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn character_slugs() {
+        assert_eq!(character_slug("Mirelle Hartwood").as_deref(), Some("mirelle-hartwood"));
+        assert_eq!(character_slug("  mirelle-HARTWOOD ").as_deref(), Some("mirelle-hartwood"));
+        assert_eq!(character_slug("Ädä Brïghtwood").as_deref(), Some("ädä-brïghtwood"));
+        assert_eq!(character_slug("Mirelle"), None);
+        assert_eq!(character_slug("a b c"), None);
+        assert_eq!(character_slug("../etc passwd"), None);
+        assert_eq!(character_slug("x1 y"), None);
+    }
+
+    #[test]
+    fn parses_feeds_like_python() {
+        let items = json!({"auctions": [
+            {"id": 1, "item": {"id": 10}, "quantity": 3, "buyout": 1000, "time_left": "LONG"},
+            {"id": 2, "item": {"id": 11}, "bid": 50, "time_left": "SHORT"},
+            {"id": 3, "item": {"id": 12}, "buyout": 7, "time_left": "WEIRD"}]});
+        let a = BnetClient::parse_items(&items);
+        assert_eq!(a[0], Auction { id: 1, item: 10, qty: 3, price: 333, time_left: 2, bid_only: false });
+        assert_eq!(a[1], Auction { id: 2, item: 11, qty: 1, price: 0, time_left: 0, bid_only: true });
+        assert_eq!(a[2].time_left, 1);
+        let c = BnetClient::parse_commodities(
+            &json!({"auctions": [{"id": 9, "item": {"id": 5}, "quantity": 20, "unit_price": 12, "time_left": "VERY_LONG"}]}),
+        );
+        assert_eq!(c[0], Auction { id: 9, item: 5, qty: 20, price: 12, time_left: 3, bid_only: false });
+    }
+}

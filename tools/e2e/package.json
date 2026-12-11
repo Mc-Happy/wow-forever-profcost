@@ -1,0 +1,14 @@
+{
+  "name": "profcost-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser parity checks: the React app vs the legacy page on the same data (needs a Chromium, e.g. apt install chromium)",
+  "scripts": {
+    "estimator": "node e2e.mjs",
+    "tabs": "node e2e_tabs.mjs",
+    "live": "node e2e_live.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.65.1"
+  }
+}

@@ -1,0 +1,29 @@
+config.json
+cache/
+__pycache__/
+tracker_state.json
+tracker_state.json.tmp
+market_state.json
+market_state.json.tmp
+bnet_state.json
+bnet_state.json.tmp
+# other auction houses (bnet_state.neutral.json, ...)
+*_state.*.json
+# watchlist: Web Push subscribers and the server's private VAPID key
+watch_state.json
+vapid.json
+# static build output (deployed by GitHub Actions, never committed)
+site/
+site.tmp/
+*.tmp
+# local secrets / tooling
+.env
+.env.*
+.claude/
+# golden fixtures hold third-party data (Wowhead / Undermine / Blizzard) - local only
+fixtures/data/
+# Rust / Node build output
+backend/target/
+frontend/node_modules/
+frontend/dist/
+tools/e2e/node_modules/

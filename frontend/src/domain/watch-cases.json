@@ -1,0 +1,705 @@
+{
+  "_doc": "Shared by frontend/src/domain/watch.test.ts and backend/crates/core/src/watch.rs. Each case: rule parts over an all-off rule, guards over {cooldownH: 6, minQty: 1}; expect = alert kind or null, state = the advanced state (optional). Times in seconds.",
+  "evaluate": [
+    {
+      "name": "nothing set: no alert",
+      "rule": {},
+      "last": null,
+      "cur": {
+        "price": 100,
+        "qty": 1
+      },
+      "expect": null
+    },
+    {
+      "name": "target met on first sight",
+      "rule": {
+        "target": 150
+      },
+      "last": null,
+      "cur": {
+        "price": 140,
+        "qty": 2
+      },
+      "expect": "target",
+      "from": 150
+    },
+    {
+      "name": "target not met",
+      "rule": {
+        "target": 150
+      },
+      "last": null,
+      "cur": {
+        "price": 151,
+        "qty": 2
+      },
+      "expect": null
+    },
+    {
+      "name": "target crossing",
+      "rule": {
+        "target": 150
+      },
+      "last": {
+        "price": 200,
+        "qty": 1,
+        "hi": 200,
+        "lo": 200,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 150,
+        "qty": 1
+      },
+      "expect": "target"
+    },
+    {
+      "name": "still below target: no repeat",
+      "rule": {
+        "target": 150
+      },
+      "last": {
+        "price": 140,
+        "qty": 1,
+        "hi": 140,
+        "lo": 140,
+        "notifiedAt": 0,
+        "notifiedPrice": 140
+      },
+      "cur": {
+        "price": 139,
+        "qty": 1
+      },
+      "now": 100000,
+      "expect": null
+    },
+    {
+      "name": "below target and a further 5 % (default step)",
+      "rule": {
+        "target": 150
+      },
+      "last": {
+        "price": 140,
+        "qty": 1,
+        "hi": 140,
+        "lo": 140,
+        "notifiedAt": 0,
+        "notifiedPrice": 140
+      },
+      "cur": {
+        "price": 133,
+        "qty": 1
+      },
+      "now": 100,
+      "expect": "target"
+    },
+    {
+      "name": "re-cross within cooldown is suppressed",
+      "rule": {
+        "target": 150
+      },
+      "last": {
+        "price": 160,
+        "qty": 1,
+        "hi": 160,
+        "lo": 140,
+        "notifiedAt": 1000,
+        "notifiedPrice": 140
+      },
+      "cur": {
+        "price": 145,
+        "qty": 1
+      },
+      "now": 2000,
+      "expect": null
+    },
+    {
+      "name": "re-cross after cooldown fires",
+      "rule": {
+        "target": 150
+      },
+      "last": {
+        "price": 160,
+        "qty": 1,
+        "hi": 160,
+        "lo": 140,
+        "notifiedAt": 0,
+        "notifiedPrice": 140
+      },
+      "cur": {
+        "price": 145,
+        "qty": 1
+      },
+      "now": 21601,
+      "expect": "target"
+    },
+    {
+      "name": "below usual",
+      "rule": {
+        "belowUsualPct": 20
+      },
+      "last": {
+        "price": 100,
+        "qty": 3,
+        "hi": 100,
+        "lo": 100,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 80,
+        "qty": 3
+      },
+      "usual": 100,
+      "expect": "belowUsual",
+      "from": 100,
+      "pct": -0.2
+    },
+    {
+      "name": "not enough below usual",
+      "rule": {
+        "belowUsualPct": 20
+      },
+      "last": null,
+      "cur": {
+        "price": 81,
+        "qty": 3
+      },
+      "usual": 100,
+      "expect": null
+    },
+    {
+      "name": "below usual without a usual price",
+      "rule": {
+        "belowUsualPct": 20
+      },
+      "last": null,
+      "cur": {
+        "price": 10,
+        "qty": 3
+      },
+      "usual": null,
+      "expect": null
+    },
+    {
+      "name": "drop from the high since the last alert",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": {
+        "price": 95,
+        "qty": 1,
+        "hi": 120,
+        "lo": 90,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 108,
+        "qty": 1
+      },
+      "expect": "drop",
+      "from": 120,
+      "pct": -0.1
+    },
+    {
+      "name": "small drop",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": {
+        "price": 120,
+        "qty": 1,
+        "hi": 120,
+        "lo": 120,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 109,
+        "qty": 1
+      },
+      "expect": null
+    },
+    {
+      "name": "drop within cooldown needs a step below the alert",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": {
+        "price": 100,
+        "qty": 1,
+        "hi": 112,
+        "lo": 100,
+        "notifiedAt": 0,
+        "notifiedPrice": 100
+      },
+      "cur": {
+        "price": 100,
+        "qty": 1
+      },
+      "now": 10,
+      "expect": null
+    },
+    {
+      "name": "drop within cooldown, deeper",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": {
+        "price": 100,
+        "qty": 1,
+        "hi": 100,
+        "lo": 100,
+        "notifiedAt": 0,
+        "notifiedPrice": 100
+      },
+      "cur": {
+        "price": 90,
+        "qty": 1
+      },
+      "now": 10,
+      "expect": "drop"
+    },
+    {
+      "name": "first sight never counts as a drop",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": null,
+      "cur": {
+        "price": 1,
+        "qty": 1
+      },
+      "expect": null
+    },
+    {
+      "name": "rise off by default",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": {
+        "price": 100,
+        "qty": 1,
+        "hi": 100,
+        "lo": 100,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 130,
+        "qty": 1
+      },
+      "expect": null
+    },
+    {
+      "name": "rise from the low",
+      "rule": {
+        "dropPct": 10,
+        "rise": true
+      },
+      "last": {
+        "price": 105,
+        "qty": 1,
+        "hi": 105,
+        "lo": 100,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 110,
+        "qty": 1
+      },
+      "expect": "rise",
+      "from": 100,
+      "pct": 0.1
+    },
+    {
+      "name": "rise within cooldown suppressed",
+      "rule": {
+        "dropPct": 10,
+        "rise": true
+      },
+      "last": {
+        "price": 100,
+        "qty": 1,
+        "hi": 100,
+        "lo": 100,
+        "notifiedAt": 0,
+        "notifiedPrice": 105
+      },
+      "cur": {
+        "price": 110,
+        "qty": 1
+      },
+      "now": 10,
+      "expect": null
+    },
+    {
+      "name": "restock",
+      "rule": {
+        "restock": true
+      },
+      "last": {
+        "price": null,
+        "qty": 0,
+        "hi": 100,
+        "lo": 100,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 300,
+        "qty": 1
+      },
+      "expect": "restock"
+    },
+    {
+      "name": "no restock on first sight",
+      "rule": {
+        "restock": true
+      },
+      "last": null,
+      "cur": {
+        "price": 300,
+        "qty": 1
+      },
+      "expect": null
+    },
+    {
+      "name": "restock outranks target",
+      "rule": {
+        "restock": true,
+        "target": 500
+      },
+      "last": {
+        "price": null,
+        "qty": 0,
+        "hi": null,
+        "lo": null,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 300,
+        "qty": 1
+      },
+      "expect": "restock"
+    },
+    {
+      "name": "below min quantity = not listed",
+      "rule": {
+        "target": 500
+      },
+      "guards": {
+        "minQty": 5
+      },
+      "last": null,
+      "cur": {
+        "price": 300,
+        "qty": 4
+      },
+      "expect": null,
+      "state": {
+        "price": null,
+        "qty": 4,
+        "hi": null,
+        "lo": null,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      }
+    },
+    {
+      "name": "sold out: nothing to report",
+      "rule": {
+        "target": 500,
+        "dropPct": 5,
+        "anyChange": true
+      },
+      "last": {
+        "price": 300,
+        "qty": 1,
+        "hi": 300,
+        "lo": 300,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 0,
+        "qty": 0
+      },
+      "expect": null,
+      "state": {
+        "price": null,
+        "qty": 0,
+        "hi": 300,
+        "lo": 300,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      }
+    },
+    {
+      "name": "any change ignores the cooldown",
+      "rule": {
+        "anyChange": true
+      },
+      "last": {
+        "price": 300,
+        "qty": 1,
+        "hi": 300,
+        "lo": 300,
+        "notifiedAt": 0,
+        "notifiedPrice": 300
+      },
+      "cur": {
+        "price": 301,
+        "qty": 1
+      },
+      "now": 5,
+      "expect": "change",
+      "from": 300
+    },
+    {
+      "name": "alert resets high/low",
+      "rule": {
+        "dropPct": 10
+      },
+      "last": {
+        "price": 100,
+        "qty": 1,
+        "hi": 200,
+        "lo": 90,
+        "notifiedAt": null,
+        "notifiedPrice": null
+      },
+      "cur": {
+        "price": 150,
+        "qty": 2
+      },
+      "now": 77,
+      "expect": "drop",
+      "state": {
+        "price": 150,
+        "qty": 2,
+        "hi": 150,
+        "lo": 150,
+        "notifiedAt": 77,
+        "notifiedPrice": 150
+      }
+    },
+    {
+      "name": "no alert tracks high/low",
+      "rule": {},
+      "last": {
+        "price": 100,
+        "qty": 1,
+        "hi": 120,
+        "lo": 100,
+        "notifiedAt": 5,
+        "notifiedPrice": 100
+      },
+      "cur": {
+        "price": 130,
+        "qty": 1
+      },
+      "expect": null,
+      "state": {
+        "price": 130,
+        "qty": 1,
+        "hi": 130,
+        "lo": 100,
+        "notifiedAt": 5,
+        "notifiedPrice": 100
+      }
+    }
+  ],
+  "quiet": [
+    {
+      "minute": 0,
+      "start": 0,
+      "end": 0,
+      "expect": false
+    },
+    {
+      "minute": 1380,
+      "start": 1320,
+      "end": 420,
+      "expect": true
+    },
+    {
+      "minute": 300,
+      "start": 1320,
+      "end": 420,
+      "expect": true
+    },
+    {
+      "minute": 420,
+      "start": 1320,
+      "end": 420,
+      "expect": false
+    },
+    {
+      "minute": 600,
+      "start": 540,
+      "end": 1020,
+      "expect": true
+    },
+    {
+      "minute": 1020,
+      "start": 540,
+      "end": 1020,
+      "expect": false
+    }
+  ],
+  "basis": [
+    {
+      "levels": [],
+      "n": 5,
+      "expect": null
+    },
+    {
+      "levels": [
+        {
+          "price": 100,
+          "quantity": 2
+        },
+        {
+          "price": 200,
+          "quantity": 10
+        }
+      ],
+      "n": 1,
+      "expect": 100
+    },
+    {
+      "levels": [
+        {
+          "price": 100,
+          "quantity": 2
+        },
+        {
+          "price": 200,
+          "quantity": 10
+        }
+      ],
+      "n": 4,
+      "expect": 150
+    },
+    {
+      "levels": [
+        {
+          "price": 100,
+          "quantity": 1
+        },
+        {
+          "price": 201,
+          "quantity": 1
+        }
+      ],
+      "n": 10,
+      "expect": 151
+    },
+    {
+      "levels": [
+        {
+          "price": 0,
+          "quantity": 5
+        },
+        {
+          "price": 50,
+          "quantity": 1
+        }
+      ],
+      "n": 3,
+      "expect": 50
+    }
+  ],
+  "coins": [
+    [0, "0c"],
+    [57, "57c"],
+    [100, "1s"],
+    [1234, "12s 34c"],
+    [10000, "1g"],
+    [142000, "14g 20s"],
+    [142049, "14g 20s"],
+    [999950, "100g"],
+    [1234567, "123g"],
+    [123456789, "12,346g"]
+  ],
+  "text": [
+    {
+      "name": "Robe of Power",
+      "alert": {
+        "kind": "target",
+        "price": 142000,
+        "qty": 3,
+        "from": 150000,
+        "pct": -0.0533
+      },
+      "title": "Robe of Power",
+      "body": "▼ 14g 20s – at or below your target 15g · 3 listed"
+    },
+    {
+      "name": "Robe",
+      "alert": {
+        "kind": "drop",
+        "price": 142000,
+        "qty": 1,
+        "from": 173000,
+        "pct": -0.1792
+      },
+      "title": "Robe",
+      "body": "▼ 18% to 14g 20s (from 17g 30s) · 1 listed"
+    },
+    {
+      "name": "Robe",
+      "alert": {
+        "kind": "belowUsual",
+        "price": 8000,
+        "qty": 2,
+        "from": 10000,
+        "pct": -0.2
+      },
+      "title": "Robe",
+      "body": "▼ 80s – 20% below the usual 1g · 2 listed"
+    },
+    {
+      "name": "Robe",
+      "alert": {
+        "kind": "rise",
+        "price": 110,
+        "qty": 1,
+        "from": 100,
+        "pct": 0.1
+      },
+      "title": "Robe",
+      "body": "▲ 10% to 1s 10c (from 1s) · 1 listed"
+    },
+    {
+      "name": "Robe",
+      "alert": {
+        "kind": "restock",
+        "price": 300,
+        "qty": 1,
+        "from": null,
+        "pct": null
+      },
+      "title": "Robe",
+      "body": "Back on the AH at 3s · 1 listed"
+    },
+    {
+      "name": "Robe",
+      "alert": {
+        "kind": "change",
+        "price": 301,
+        "qty": 4,
+        "from": 300,
+        "pct": 0.0033
+      },
+      "title": "Robe",
+      "body": "3s 1c (was 3s) · 4 listed"
+    }
+  ]
+}

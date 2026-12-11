@@ -1,0 +1,323 @@
+/* Armory look ("Ocean & Sand"): base elements over app.css (tokens live in app.css :root). */
+body {
+  font: 15px/1.5 var(--font);
+  background:
+    radial-gradient(1200px 520px at 50% -120px, rgba(1, 124, 170, 0.16), transparent 70%),
+    radial-gradient(900px 600px at 100% 40%, rgba(10, 90, 128, 0.12), transparent 70%), var(--ink);
+  background-attachment: fixed;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+main {
+  max-width: 1320px;
+  padding: 8px 28px 64px;
+}
+::selection {
+  background: rgba(95, 208, 224, 0.35);
+}
+
+/* ---- type ---- */
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+}
+.kicker {
+  display: block;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--ivory-2);
+}
+a {
+  color: var(--glow);
+}
+a:hover {
+  color: #9fe6f0;
+}
+a.q0 {
+  color: #9d9d9d;
+}
+a.q1 {
+  color: #fff;
+}
+a.q2 {
+  color: #1eff00;
+}
+a.q3 {
+  color: #3b95ff;
+}
+a.q4 {
+  color: #b65cf5;
+}
+a.q5 {
+  color: #ff8000;
+}
+
+/* ---- controls ---- */
+input,
+select,
+textarea {
+  background: rgba(4, 18, 28, 0.55);
+  border: 1px solid rgba(198, 175, 141, 0.24);
+  border-radius: 8px;
+}
+input::placeholder {
+  color: rgba(168, 188, 203, 0.6);
+}
+select option {
+  background: var(--ocean-1);
+}
+button {
+  background: linear-gradient(180deg, #379a88, var(--jade-2));
+  color: #fff;
+  border-radius: 999px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 2px 8px rgba(0, 0, 0, 0.25);
+  transition:
+    filter 0.15s,
+    box-shadow 0.15s,
+    transform 0.05s;
+}
+button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button.secondary,
+.ghost-btn {
+  background: rgba(4, 18, 28, 0.35);
+  color: var(--ivory);
+  border: 1px solid rgba(198, 175, 141, 0.45);
+  box-shadow: none;
+  font-weight: 600;
+}
+button.secondary:hover:not(:disabled),
+.ghost-btn:hover:not(:disabled) {
+  border-color: var(--sand);
+  background: rgba(198, 175, 141, 0.1);
+  filter: none;
+}
+.ghost-btn {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+}
+button.linkish,
+.linkish {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--glow);
+  box-shadow: 0 0 0 3px rgba(95, 208, 224, 0.25);
+}
+label {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  font-size: 11.5px;
+}
+label.switch input:checked + .sw {
+  background: rgba(46, 132, 116, 0.45);
+  border-color: var(--jade);
+}
+label.switch input:checked + .sw::after {
+  background: #7fe0cf;
+}
+.fchip-btn {
+  border-radius: 999px;
+}
+.icon-btn {
+  background: rgba(4, 18, 28, 0.4);
+  border: 1px solid rgba(198, 175, 141, 0.35);
+  color: var(--ivory);
+  box-shadow: none;
+}
+
+/* ---- surfaces ---- */
+section.block,
+.panel-head {
+  background: linear-gradient(180deg, rgba(6, 49, 73, 0.92), rgba(6, 42, 64, 0.92));
+  border: 1px solid rgba(198, 175, 141, 0.16);
+  border-radius: 18px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 10px 30px rgba(0, 0, 0, 0.25);
+}
+section.block {
+  padding: 6px 22px 20px;
+  margin: 20px 0;
+}
+section.block > h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #f6eedc;
+  margin: 18px 0 12px;
+}
+section.block > h2 .small {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.panel-head {
+  padding: 20px 24px;
+  margin: 20px 0;
+}
+.ph-top h2,
+section.block.panel-head > .ph-top h2 {
+  font-size: 26px;
+  font-weight: 800;
+  color: #fff;
+  letter-spacing: -0.03em;
+}
+.ph-top h2 .kicker {
+  margin-bottom: 4px;
+}
+.ph-desc {
+  font-size: 14px;
+  max-width: 80ch;
+}
+.ph-label {
+  color: var(--sand);
+}
+.panel-head label {
+  letter-spacing: 0;
+  font-weight: 500;
+  font-size: 12.5px;
+}
+.panel-head input:not([type='checkbox']),
+.panel-head select,
+.panel-head button {
+  height: 36px;
+}
+details.adv {
+  border-color: var(--line);
+}
+
+/* ---- tables ---- */
+table {
+  font-size: 13.5px;
+}
+th {
+  background: #0a3049;
+  color: var(--sand);
+  font-weight: 650;
+  font-size: 11px;
+  letter-spacing: 0.09em;
+}
+tbody tr:hover > td {
+  background: rgba(10, 90, 128, 0.16);
+}
+td {
+  border-bottom-color: rgba(198, 175, 141, 0.1);
+}
+tr.sumrow td {
+  border-top-color: rgba(198, 175, 141, 0.35);
+}
+
+/* ---- headline numbers: summary strips read as parchment "sheets" ---- */
+.cards,
+.fv-sum,
+.st-summary {
+  position: relative;
+  background: var(--grain), linear-gradient(180deg, #5f4b2d, #4b3b22);
+  border-top: 3px solid var(--sand);
+  border-bottom: 3px solid var(--sand);
+  border-radius: 6px;
+  color: var(--ivory);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+}
+.cards {
+  gap: 0;
+  padding: 6px 0;
+}
+.card,
+.st-summary > .st-kpi {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid rgba(198, 175, 141, 0.25);
+  border-radius: 0;
+  padding: 14px 20px;
+}
+.card:last-child,
+.st-summary > .st-kpi:last-child {
+  border-right: 0;
+}
+.card h3,
+.st-kpi-label {
+  color: var(--ivory-2);
+  letter-spacing: 0.12em;
+  font-size: 11px;
+}
+.card .big,
+.st-kpi-value {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #fff8e8;
+}
+.card .sub,
+.st-kpi-unit,
+.st-kpi-sub,
+.cards .muted,
+.fv-sum .muted,
+.st-summary .muted {
+  color: rgba(239, 227, 200, 0.72);
+}
+.card.total {
+  background: linear-gradient(180deg, rgba(198, 175, 141, 0.16), transparent);
+}
+.st-summary {
+  gap: 0;
+  padding: 4px 0;
+}
+.fv-sum {
+  padding: 14px 22px;
+  gap: 12px 40px;
+}
+.fv-sum b {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff8e8;
+}
+.fv-sum .linkish {
+  color: var(--ivory);
+}
+
+/* ---- tags & misc ---- */
+.tag {
+  border-radius: 999px;
+}
+.pill {
+  background: rgba(4, 18, 28, 0.45);
+  border-color: rgba(198, 175, 141, 0.3);
+  border-radius: 999px;
+}
+.empty-state {
+  color: var(--muted);
+}
+.drawer {
+  background: linear-gradient(180deg, var(--ocean-2), var(--ocean-1));
+  border-left: 1px solid rgba(198, 175, 141, 0.25);
+}
+.menu-pop {
+  background: var(--ocean-1);
+  border-color: rgba(198, 175, 141, 0.25);
+}
+.secnav {
+  border-radius: 14px;
+}
+.secnav a.active {
+  color: #fff;
+  border-color: var(--glow);
+}

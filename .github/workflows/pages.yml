@@ -1,0 +1,107 @@
+# Hourly static build of the site for GitHub Pages.
+# Collector state (*_state.json, *_state.<house>.json, cache/) lives in the Actions cache only - it is never committed.
+# API keys come from repository secrets and are only exposed to the build step.
+name: Build & deploy site
+
+on:
+  schedule:
+    - cron: "17 * * * *"      # hourly, off the top of the hour (Blizzard publishes ~hourly)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["index.html", "backend/**", "frontend/**", ".github/workflows/pages.yml"]
+
+permissions: {}               # nothing by default; each job asks for what it needs
+
+concurrency:
+  group: pages                # runs share the collector state: never overlap, never cancel mid-save
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cargo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: cargo-release-${{ hashFiles('backend/Cargo.lock', 'backend/rust-toolchain.toml') }}
+          restore-keys: cargo-release-
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+
+      - name: Build backend
+        working-directory: backend    # rust-toolchain.toml is picked up from the working directory
+        run: cargo build --release --locked
+
+      - name: Restore collector state
+        id: restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            tracker_state.json
+            market_state.json
+            bnet_state.json
+            *_state.*.json
+            cache
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
+
+      - name: Collect data and build site
+        id: build
+        env:
+          UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
+          BNET_CLIENT_ID: ${{ secrets.BNET_CLIENT_ID }}
+          BNET_CLIENT_SECRET: ${{ secrets.BNET_CLIENT_SECRET }}
+          PROFCOST_CHARACTERS: ${{ vars.PROFCOST_CHARACTERS }}  # e.g. "Mirelle Hartwood" (comma-separated) for the Enchants tab
+          BUILD_FETCH_BUDGET_S: "1200"
+          RUST_LOG: info
+        run: backend/target/release/profcost --root . build-static --out site
+
+      - name: Save collector state
+        if: always() && steps.build.outcome != 'cancelled' && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            tracker_state.json
+            market_state.json
+            bnet_state.json
+            *_state.*.json
+            cache
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
