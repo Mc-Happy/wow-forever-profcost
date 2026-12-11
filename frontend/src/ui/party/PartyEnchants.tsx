@@ -4,30 +4,19 @@ import { useRef, useState } from 'react'
 import type { Copper } from '../../api/types'
 import { auctionatorEntries } from '../../domain/auctionator'
 import type { Character } from '../../domain/character'
-import { afterHave, budgetPlan, shoppingList, type Budgeted, type SlotPlan } from '../../domain/enchantPlan'
+import { afterHave, shoppingList, type Budgeted } from '../../domain/enchantPlan'
 import { enchantAudit, roleOf } from '../../domain/party'
 import { ENCHANTING } from '../../domain/enchantCatalog'
 import { itemName } from '../../domain/names'
-import { store } from '../../domain/store'
 import { useApp } from '../../state/app'
 import { ls } from '../../state/storage'
 import { Empty, Insight, Notes } from '../blocks'
 import { Money } from '../format'
 import { NumberInput } from '../NumberInput'
-import { copyText, ItemLink, WIcon } from '../primitives'
+import { copyText, ItemLink } from '../primitives'
 import { useSortable } from '../useSortable'
 import { ByParty, MemberAvatar, MemberName, RoleBadge, savedWeights, usePartyChars } from './shared'
-import { enchantOpts, usePartyEnchantData, usePartyPlans } from './usePartyEnchants'
-
-const BUDGET_KEY = 'profcost.partyBudget'
-const ONLY_KEY = 'profcost.partyOnlyEnchanter'
-
-interface Planned {
-  c: Character
-  slots: SlotPlan[]
-  plan: Budgeted
-  budgetG: number
-}
+import { BUDGET_KEY, ONLY_KEY, planBudgets, usePartyEnchantData, usePartyPlans, type Planned } from './usePartyEnchants'
 
 function howText(p: Budgeted['picks'][number]): string {
   const c = p.option.cost
@@ -184,7 +173,7 @@ function Shopping({ planned, items }: { planned: Planned[]; items: Parameters<ty
           {lines.map((l) => (
             <tr key={l.id}>
               <td data-v={itemName(items, l.id)}>
-                <WIcon icon={store.infos.get(l.id)?.icon} /> <ItemLink id={l.id} cat={items} />
+                <ItemLink id={l.id} cat={items} />
               </td>
               <td className="num">{l.need}</td>
               <td className="num">{l.have || ''}</td>
@@ -253,16 +242,12 @@ export function PartyEnchants() {
       <Empty title="No party yet" hint="Add members in the Roster first." />
     )
   if (!d) return <p className="muted">Loading enchant recipes and prices for the party…</p>
-  const { budgetG: defBudget, minPerGold } = enchantOpts()
   const setBudget = (slug: string, g: number) => {
     const next = { ...budgets, [slug]: Math.max(0, Number(g) || 0) }
     ls.set(BUDGET_KEY, JSON.stringify(next))
     setBudgets(next)
   }
-  const planned: Planned[] = plans.map(({ c, slots }) => {
-    const budgetG = budgets[c.slug] ?? defBudget
-    return { c, slots, budgetG, plan: budgetPlan(slots, budgetG > 0 ? budgetG * 10000 : null, minPerGold) }
-  })
+  const planned = planBudgets(plans, budgets)
   const cost = planned.reduce((a, p) => a + p.plan.cost, 0)
   const picks = planned.reduce((a, p) => a + p.plan.picks.length, 0)
   const byParty = planned.reduce(

@@ -85,14 +85,14 @@
   gap: 12px;
   padding: 16px;
   border-radius: 10px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--cls) 10%, transparent), transparent 120px),
-    var(--panel);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cls) 10%, transparent), transparent 120px), var(--panel);
   border: 1px solid var(--line);
   border-top: 3px solid var(--cls);
 }
 .member-card.active {
-  box-shadow: 0 0 0 1px var(--sand), 0 10px 26px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 0 0 1px var(--sand),
+    0 10px 26px rgba(0, 0, 0, 0.3);
 }
 .mc-head {
   display: grid;

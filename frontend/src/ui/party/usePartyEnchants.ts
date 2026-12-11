@@ -2,7 +2,7 @@
 // and Enchants tools; plus each member's plan with the party crafters and the Enchants tab's saved settings.
 import { useEffect, useMemo, useState } from 'react'
 import type { Character } from '../../domain/character'
-import { planAll, type PartyCrafterRef, type SlotPlan } from '../../domain/enchantPlan'
+import { budgetPlan, planAll, type Budgeted, type PartyCrafterRef, type SlotPlan } from '../../domain/enchantPlan'
 import { partyCrafters } from '../../domain/party'
 import { ENCHANTING } from '../../domain/enchantCatalog'
 import { loadEnchantData, type PartyEnchantData } from '../../services/enchants'
@@ -98,4 +98,23 @@ export function usePartyPlans(
     // dataVersion: prices changed in the store
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, dataVersion, partyOnly])
+}
+
+export const BUDGET_KEY = 'profcost.partyBudget'
+export const ONLY_KEY = 'profcost.partyOnlyEnchanter'
+
+export interface Planned {
+  c: Character
+  slots: SlotPlan[]
+  plan: Budgeted
+  budgetG: number
+}
+
+/** Each member's budget plan (party budgets in gold by slug; missing = the Enchants tab's budget). */
+export function planBudgets(plans: MemberPlan[], budgets: Record<string, number>): Planned[] {
+  const { budgetG: def, minPerGold } = enchantOpts()
+  return plans.map(({ c, slots }) => {
+    const budgetG = budgets[c.slug] ?? def
+    return { c, slots, budgetG, plan: budgetPlan(slots, budgetG > 0 ? budgetG * 10000 : null, minPerGold) }
+  })
 }
