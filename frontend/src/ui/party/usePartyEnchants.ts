@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Character } from '../../domain/character'
 import { planAll, type PartyCrafterRef, type SlotPlan } from '../../domain/enchantPlan'
 import { partyCrafters } from '../../domain/party'
+import { ENCHANTING } from '../../domain/enchantCatalog'
 import { loadEnchantData, type PartyEnchantData } from '../../services/enchants'
 import { useApp } from '../../state/app'
 import { source } from '../../state/source'
@@ -71,7 +72,11 @@ export interface MemberPlan {
 }
 
 /** Every member's slot plans, with the party's crafters (no tip for what they make). */
-export function usePartyPlans(d: PartyEnchantData | null): { plans: MemberPlan[]; crafters: PartyCrafterRef[] } {
+export function usePartyPlans(
+  d: PartyEnchantData | null,
+  /** cap Enchanting spells at the party enchanter's skill (no outside enchanter) */
+  partyOnly = false,
+): { plans: MemberPlan[]; crafters: PartyCrafterRef[] } {
   const dataVersion = useApp((s) => s.dataVersion)
   return useMemo(() => {
     if (!d) return { plans: [], crafters: [] }
@@ -85,12 +90,12 @@ export function usePartyPlans(d: PartyEnchantData | null): { plans: MemberPlan[]
         itemLevels: d.itemLevels,
         manual: ls.json<Record<string, number>>(`profcost.enchantManual.${c.slug}`, {}),
         faction: c.faction,
-        enchanterSkill: null,
+        enchanterSkill: partyOnly ? (crafters.find((x) => x.prof === ENCHANTING)?.skill ?? 0) : null,
         party: crafters,
       }),
     }))
     return { plans, crafters }
     // dataVersion: prices changed in the store
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d, dataVersion])
+  }, [d, dataVersion, partyOnly])
 }

@@ -15,9 +15,7 @@ const ORDER = ['Crafting', 'Gathering', 'Secondary']
 
 function Matrix({ list }: { list: Character[] }) {
   const profs = partyProfessions(list)
-  const names = [...profs.keys()].sort(
-    (a, b) => ORDER.indexOf(kind(a)) - ORDER.indexOf(kind(b)) || a.localeCompare(b),
-  )
+  const names = [...profs.keys()].sort((a, b) => ORDER.indexOf(kind(a)) - ORDER.indexOf(kind(b)) || a.localeCompare(b))
   return (
     <table className="party-matrix nosort">
       <thead>

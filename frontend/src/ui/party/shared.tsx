@@ -10,7 +10,10 @@ import { classColor, classIcon, LARGE_ICON } from '../character/classes'
 
 /** The weights the Enchants tab uses for this character: saved preset + edits, else the class/spec preset. */
 export function savedWeights(c: Character): Weights {
-  const saved = ls.json<{ preset?: string; weights?: Partial<Weights> } | null>(`profcost.enchantWeights.${c.slug}`, null)
+  const saved = ls.json<{ preset?: string; weights?: Partial<Weights> } | null>(
+    `profcost.enchantWeights.${c.slug}`,
+    null,
+  )
   const preset =
     (saved?.preset ? PRESETS.find((p) => presetKey(p) === saved.preset) : null) ?? findPreset(c.className, c.spec)
   return fullWeights({ ...(preset?.weights ?? {}), ...(saved?.weights ?? {}) })
