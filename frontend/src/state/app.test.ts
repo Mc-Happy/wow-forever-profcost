@@ -18,12 +18,14 @@ describe('hubs', () => {
     expect(app.hubOf('legacy')).toBe('leveling')
     expect(app.hubOf('transmute')).toBe('alchemy')
     expect(app.hubOf('favor')).toBe('market')
+    expect(app.hubOf('partyEnchants')).toBe('party')
   })
   it('read old and new links', () => {
     expect(app.tabFromHash('#tab=transmute')).toBe('transmute')
     expect(app.tabFromHash('#p=202&tab=watch&item=123')).toBe('watch')
     expect(app.tabFromHash('#tab=market')).toBe('sellers') // the old Market tab
     expect(app.tabFromHash('#hub=leveling')).toBe('estimator')
+    expect(app.tabFromHash('#hub=party')).toBe('party')
     expect(app.tabFromHash('#tab=nope')).toBeNull()
     expect(app.tabFromHash('')).toBeNull()
   })

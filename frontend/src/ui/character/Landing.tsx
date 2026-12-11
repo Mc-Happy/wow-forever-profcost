@@ -11,6 +11,10 @@ const PURPOSE: Record<Tab, [string, string]> = {
   sellers: ['Sell-through', "A profession's products and materials ranked by profit per day"],
   watch: ['Watchlist', 'Follow any AH item with price alerts and notifications'],
   favor: ['Favor crates', 'Gold per favor for each crate and the cheapest plan to a target'],
+  party: ['Party roster', 'Your group: roles, professions and enchant gaps per member'],
+  partyCrafters: ['Party crafters', 'Who crafts what, and the enchants members can make for each other'],
+  partyEnchants: ['Party enchants', "Everyone's enchant plan with one merged shopping list"],
+  partyMats: ['Mats & kit', 'Consumables per role and what your gatherers can supply'],
 }
 
 export function CharacterLanding({ loading }: { loading: boolean }) {

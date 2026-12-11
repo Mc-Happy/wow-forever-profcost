@@ -10,7 +10,19 @@ import type { Ctx, Mode } from '../domain/types'
 import type { Alternative, LegacyResult } from '../services/estimate'
 import { ls } from './storage'
 
-export type Tab = 'estimator' | 'legacy' | 'sellers' | 'alchemy' | 'favor' | 'enchants' | 'transmute' | 'watch'
+export type Tab =
+  | 'estimator'
+  | 'legacy'
+  | 'sellers'
+  | 'alchemy'
+  | 'favor'
+  | 'enchants'
+  | 'transmute'
+  | 'watch'
+  | 'party'
+  | 'partyCrafters'
+  | 'partyEnchants'
+  | 'partyMats'
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'enchants', label: 'Character' },
   { id: 'estimator', label: 'Estimator' },
@@ -20,16 +32,26 @@ export const TABS: { id: Tab; label: string }[] = [
   { id: 'sellers', label: 'Sell-through' },
   { id: 'watch', label: 'Watchlist' },
   { id: 'favor', label: 'Favor crates' },
+  { id: 'party', label: 'Roster' },
+  { id: 'partyCrafters', label: 'Crafters' },
+  { id: 'partyEnchants', label: 'Enchants' },
+  { id: 'partyMats', label: 'Mats & kit' },
 ]
 
 /** Top-level sections; each groups related tools (shown as a pill toggle). */
-export type Hub = 'character' | 'leveling' | 'alchemy' | 'market'
+export type Hub = 'character' | 'party' | 'leveling' | 'alchemy' | 'market'
 export const HUBS: { id: Hub; label: string; blurb: string; tools: Tab[] }[] = [
   {
     id: 'character',
     label: 'Character',
     blurb: 'Your armory character: gear, enchant upgrades and stats',
     tools: ['enchants'],
+  },
+  {
+    id: 'party',
+    label: 'Party',
+    blurb: 'Your group: roles, crafters, enchants and supplies',
+    tools: ['party', 'partyCrafters', 'partyEnchants', 'partyMats'],
   },
   {
     id: 'leveling',

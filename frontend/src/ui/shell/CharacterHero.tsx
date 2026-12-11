@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { snapshotCharacters } from '../../services/enchants'
 import { HUBS, hubOf, useApp } from '../../state/app'
 import { useCharacter } from '../../state/character'
+import { PartySwitch } from '../party/PartySwitch'
 import { source } from '../../state/source'
 import { Emblem } from '../Band'
 import { classColor, classIcon, LARGE_ICON } from '../character/classes'
@@ -128,6 +129,7 @@ export function CharacterHero() {
                   forget
                 </button>
               </div>
+              <PartySwitch />
             </>
           ) : (
             <>

@@ -84,7 +84,7 @@ export function CharBar() {
         </select>
       </label>
       <HousePicker />
-      {tab !== 'favor' && tab !== 'enchants' && tab !== 'watch' ? (
+      {tab !== 'favor' && tab !== 'enchants' && tab !== 'watch' && !tab.startsWith('party') ? (
         <label className="switch" data-tip="travel">
           <input
             id="travel"

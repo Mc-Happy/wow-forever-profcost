@@ -13,6 +13,10 @@ const EnchantTab = lazy(() => import('./ui/enchants/EnchantTab').then((m) => ({ 
 const TransmuteTab = lazy(() => import('./ui/transmute/TransmuteTab').then((m) => ({ default: m.TransmuteTab })))
 const LegacyTab = lazy(() => import('./ui/legacy/LegacyTab').then((m) => ({ default: m.LegacyTab })))
 const SellersTab = lazy(() => import('./ui/sellers/SellersTab').then((m) => ({ default: m.SellersTab })))
+const Roster = lazy(() => import('./ui/party/Roster').then((m) => ({ default: m.Roster })))
+const PartyCrafters = lazy(() => import('./ui/party/Crafters').then((m) => ({ default: m.Crafters })))
+const PartyEnchants = lazy(() => import('./ui/party/PartyEnchants').then((m) => ({ default: m.PartyEnchants })))
+const PartyMats = lazy(() => import('./ui/party/MatsKit').then((m) => ({ default: m.MatsKit })))
 const WatchTab = lazy(() => import('./ui/watch/WatchTab').then((m) => ({ default: m.WatchTab })))
 import { initHouses, watchHouseForm } from './services/houses'
 import { openWatchHash, startWatch } from './services/watch'
@@ -138,6 +142,18 @@ export default function App() {
         </div>
         <div className="tabpane" id="tab-watch" hidden={tab !== 'watch'}>
           {pane('watch', <WatchTab />)}
+        </div>
+        <div className="tabpane" id="tab-party" hidden={tab !== 'party'}>
+          {pane('party', <Roster />)}
+        </div>
+        <div className="tabpane" id="tab-partyCrafters" hidden={tab !== 'partyCrafters'}>
+          {pane('partyCrafters', <PartyCrafters />)}
+        </div>
+        <div className="tabpane" id="tab-partyEnchants" hidden={tab !== 'partyEnchants'}>
+          {pane('partyEnchants', <PartyEnchants />)}
+        </div>
+        <div className="tabpane" id="tab-partyMats" hidden={tab !== 'partyMats'}>
+          {pane('partyMats', <PartyMats />)}
         </div>
       </main>
       <footer className="site-foot small muted" data-version={dataVersion}>

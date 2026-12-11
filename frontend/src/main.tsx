@@ -5,6 +5,7 @@ import '@fontsource-variable/geist'
 import './styles/app.css'
 import './styles/theme.css'
 import './styles/shell.css'
+import './styles/party.css'
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>

@@ -1,0 +1,238 @@
+/* Party hub: roster cards, role badges, crafter matrix, party plans. Built on the Ocean & Sand tokens (app.css :root). */
+.party-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 10px 0 4px;
+}
+.party-add input {
+  width: min(320px, 100%);
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(4, 18, 28, 0.6);
+}
+.party-roles small {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  margin: 0 8px 0 2px;
+  color: var(--ivory-2);
+}
+
+/* ---- avatars & names ---- */
+.member-avatar {
+  --cls: var(--sand);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 28%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #0e4f72, #041a29);
+  border: 2px solid var(--cls);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--cls) 35%, transparent);
+}
+.member-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.member-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---- role badges ---- */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: rgba(4, 18, 28, 0.4);
+  white-space: nowrap;
+}
+.role-tank {
+  color: #9cc3ff;
+}
+.role-healer {
+  color: #7fe0a4;
+}
+.role-dps {
+  color: #ffb38a;
+}
+
+/* ---- roster cards ---- */
+.member-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.member-card {
+  --cls: var(--sand);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--cls) 10%, transparent), transparent 120px),
+    var(--panel);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--cls);
+}
+.member-card.active {
+  box-shadow: 0 0 0 1px var(--sand), 0 10px 26px rgba(0, 0, 0, 0.3);
+}
+.mc-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+.mc-head h3 {
+  margin: 2px 0;
+  font-size: 18px;
+  color: #fff;
+}
+.mc-head .kicker,
+.mc-spec {
+  font-size: 12px;
+}
+.mc-head .kicker {
+  color: var(--ivory-2);
+  letter-spacing: 0.06em;
+}
+.mc-profs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.mc-profs li {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 64px;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.mc-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.mc-bar i {
+  display: block;
+  height: 100%;
+  background: var(--sand);
+}
+.mc-profs li.gather .mc-bar i {
+  background: var(--jade);
+}
+.mc-prof-skill {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.mc-enchants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mc-empty {
+  margin: 0;
+}
+.mc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---- hero: party member switch ---- */
+.party-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.party-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(4, 18, 28, 0.45);
+  border: 1px solid rgba(198, 175, 141, 0.3);
+  color: var(--text);
+}
+.party-switch button[aria-pressed='true'] {
+  border-color: var(--sand);
+  background: rgba(198, 175, 141, 0.18);
+}
+.party-switch .ps-label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ivory-2);
+  margin-right: 4px;
+}
+
+/* ---- crafter matrix & party tables ---- */
+.party-matrix td.skill {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.party-matrix td.skill.best {
+  font-weight: 800;
+  color: #fff;
+}
+.party-matrix td.skill .mc-bar {
+  margin-top: 3px;
+}
+.party-matrix th.member-col {
+  text-align: center;
+}
+.by-party {
+  color: var(--good);
+  white-space: nowrap;
+}
+.party-member-block > h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.party-member-block h2 .grow {
+  flex: 1;
+}
+tr.audit-empty td:first-child,
+tr.audit-wrong td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+tr.audit-wrong td:first-child {
+  box-shadow: inset 3px 0 0 var(--bad);
+}
+.split-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+}
