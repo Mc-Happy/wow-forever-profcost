@@ -60,7 +60,7 @@ function Item({ cat, id, n }: { cat: Catalog; id: number; n?: number }) {
   return (
     <span className="nowrap">
       {n != null && n !== 1 ? `${fmtQty(n)}× ` : ''}
-      {icon(id)} <ItemLink cat={cat} id={id} />
+      {icon(id)} <ItemLink cat={cat} id={id} ownIcon />
     </span>
   )
 }

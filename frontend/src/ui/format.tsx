@@ -140,3 +140,18 @@ export function sentences(text: string): string[] {
   }
   return out.map((s) => s.trim()).filter(Boolean)
 }
+
+/** Score in points of the build's stat weights (not a stat): "+2.9 pts", with a hover note saying what a point is. */
+export const fmtPts = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1))
+export function Pts({ v, sign = true, bold = false }: { v: number; sign?: boolean; bold?: boolean }) {
+  const n = `${sign && v > 0 ? '+' : ''}${fmtPts(v)}`
+  return (
+    <span
+      className="pts"
+      data-tip-text="Score in your stat weights, not a stat on the item: 1 point = 1 unit of your build's reference stat (see Stat weights)."
+    >
+      {bold ? <b>{n}</b> : n}
+      <span className="pts-u"> pts</span>
+    </span>
+  )
+}

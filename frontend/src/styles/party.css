@@ -236,3 +236,13 @@ tr.audit-wrong td:first-child {
   gap: 4px 10px;
   font-size: 12px;
 }
+
+/* gain score unit ("+2.9 pts"): a score in the build's weights, not a stat */
+.pts {
+  white-space: nowrap;
+}
+.pts-u {
+  font-size: 0.82em;
+  font-weight: 400;
+  opacity: 0.7;
+}

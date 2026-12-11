@@ -5,7 +5,7 @@ import type { Character } from '../../domain/character'
 import type { Option } from '../../domain/enchantPlan'
 import { fullName, GATHERING, partyProfessions, SECONDARY } from '../../domain/party'
 import { Empty, Insight, Notes } from '../blocks'
-import { Money } from '../format'
+import { Money, Pts } from '../format'
 import { useSortable } from '../useSortable'
 import { MemberAvatar, MemberName, usePartyChars } from './shared'
 import { usePartyEnchantData, usePartyPlans } from './usePartyEnchants'
@@ -122,7 +122,7 @@ function Offers({ list }: { list: Character[] }) {
                     <td>{x.slot}</td>
                     <td>{x.o.cand.name}</td>
                     <td className="num" data-v={x.o.gain}>
-                      <b>+{x.o.gain.toFixed(1)}</b>
+                      <Pts v={x.o.gain} bold />
                     </td>
                     <td className="num" data-v={x.o.cost.total ?? 0}>
                       <Money c={x.o.cost.total} />

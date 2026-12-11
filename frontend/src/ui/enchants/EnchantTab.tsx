@@ -42,13 +42,13 @@ import { PaperDoll } from '../character/PaperDoll'
 import { ProfessionStrip, SpecBand } from '../character/SpecBand'
 import { source } from '../../state/source'
 import { ls } from '../../state/storage'
-import { Money } from '../format'
+import { fmtPts, Money, Pts } from '../format'
 import { deviations, normName, parseLive, type LiveParse, type Planned } from '../../domain/ahPaste'
 import { store } from '../../domain/store'
 import { Dev } from '../priceCards'
 import { AnomalyTag, copyText, ItemLink, Tip, WIcon } from '../primitives'
 import { useSortable } from '../useSortable'
-import { OptionDetail, Spark, StatList, WIconFor } from './cards'
+import { OptionDetail, Spark, StatList, statText, WIconFor } from './cards'
 import { NumberInput } from '../NumberInput'
 import { Notes } from '../blocks'
 
@@ -87,7 +87,6 @@ interface SavedWeights {
 const QUALITY: Record<string, number> = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5 }
 
 const fmtRateG = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2))
-const fmtPts = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1))
 const fmtPerGold = (v: number | null) =>
   v == null ? '—' : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
 
@@ -348,7 +347,13 @@ function OptionRow({
           <StatList stats={c.effect.stats} fallback={c.effect.text} />
         </td>
         <td className="num" data-v={o.gain}>
-          {o.gain > 0 ? <b>+{fmtPts(o.gain)}</b> : <span className="muted">{fmtPts(o.gain)}</span>}
+          {o.gain > 0 ? (
+            <Pts v={o.gain} bold />
+          ) : (
+            <span className="muted">
+              <Pts v={o.gain} />
+            </span>
+          )}
         </td>
         <td className="num" data-v={o.cost.total ?? 1e15}>
           <Money c={o.cost.total} />
@@ -432,7 +437,7 @@ const stepTitle = (to: Option | null, from: Option | null, left: Copper | null) 
   if (!to) return 'No enchant in this slot'
   const extra = (to.cost.total ?? 0) - (from?.cost.total ?? 0)
   const over = left == null ? 0 : extra - Math.max(0, left)
-  return `${to.cand.name}: ${to.gain >= 0 ? '+' : ''}${fmtPts(to.gain)} for ${chatMoney(to.cost.total ?? 0)} (${
+  return `${to.cand.name}: ${to.gain >= 0 ? '+' : ''}${fmtPts(to.gain)} pts for ${chatMoney(to.cost.total ?? 0)} (${
     extra >= 0 ? '+' : '−'
   }${chatMoney(Math.abs(extra))}${over > 0 ? `, ${chatMoney(over)} over budget` : ''})`
 }
@@ -528,7 +533,9 @@ function SlotPlanRow({
           {g.enchant ? (
             <>
               {g.enchant.display.replace(/^Enchanted:\s*/, '')}
-              <div className="small muted">worth {fmtPts(s.current)}</div>
+              <div className="small muted">
+                worth <Pts v={s.current} sign={false} />
+              </div>
             </>
           ) : (
             <span className="muted">none</span>
@@ -603,7 +610,9 @@ function SlotPlanRow({
               </div>
               {near ? (
                 <div className="small muted en-near">
-                  next: {shortName(near.option.cand.name)} +{fmtPts(near.extraGain)} for {near.extraCost < 0 ? '−' : ''}
+                  next: {shortName(near.option.cand.name)} gives{' '}
+                  {statText(near.option.cand.effect.stats, near.option.cand.effect.text)}, worth{' '}
+                  <Pts v={near.extraGain} />, for {near.extraCost < 0 ? '−' : ''}
                   <Money c={Math.abs(near.extraCost)} /> more ·{' '}
                   {near.kind === 'budget' ? (
                     <>
@@ -625,7 +634,7 @@ function SlotPlanRow({
             </>
           )}
         </td>
-        <td className="num">{pick && included ? <b>+{fmtPts(pick.gain)}</b> : null}</td>
+        <td className="num">{pick && included ? <Pts v={pick.gain} bold /> : null}</td>
         <td>{pick && included ? <MatChips o={pick} d={d} live={live} /> : null}</td>
         <td className="num">
           {pick && included ? (
@@ -897,7 +906,7 @@ function PlanCard({
           <span className="muted small">
             Total gain <Tip k="totalGain" />
           </span>
-          <b>+{fmtPts(plan.gain)}</b>
+          <Pts v={plan.gain} bold />
         </div>
         <div>
           <span className="muted small">Enchants</span>

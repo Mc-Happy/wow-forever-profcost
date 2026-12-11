@@ -30,6 +30,12 @@ const PCT: Partial<Record<StatKey, true>> = {
   threatDown: true,
 }
 
+/** "+5 Agility, +3 Stamina" – what an enchant puts on the item, as plain text. */
+export const statText = (stats: Stats, fallback: string) =>
+  (Object.entries(stats) as [StatKey, number][])
+    .map(([k, v]) => `+${v}${PCT[k] ? '%' : ''} ${STAT_LABEL[k]}`)
+    .join(', ') || fallback
+
 export function StatList({ stats, fallback }: { stats: Stats; fallback: string }) {
   const e = Object.entries(stats) as [StatKey, number][]
   if (!e.length) return <span className="small muted">{fallback}</span>

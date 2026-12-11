@@ -11,7 +11,7 @@ import { itemName } from '../../domain/names'
 import { useApp } from '../../state/app'
 import { ls } from '../../state/storage'
 import { Empty, Insight, Notes } from '../blocks'
-import { Money } from '../format'
+import { Money, Pts } from '../format'
 import { NumberInput } from '../NumberInput'
 import { copyText, ItemLink } from '../primitives'
 import { useSortable } from '../useSortable'
@@ -99,7 +99,7 @@ function MemberBlock({ m, setBudget }: { m: Planned; setBudget: (g: number) => v
                       </span>
                     )}
                   </td>
-                  <td className="num">{p ? <b>+{p.option.gain.toFixed(1)}</b> : null}</td>
+                  <td className="num">{p ? <Pts v={p.option.gain} bold /> : null}</td>
                   <td className="num">{p ? <Money c={p.option.cost.total} /> : null}</td>
                 </tr>
               )

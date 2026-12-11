@@ -1370,6 +1370,11 @@ img.wicon {
   margin-right: 5px;
   border: 1px solid var(--line);
 }
+/* safety net: a link right after our own icon never also gets Wowhead's tiny icon (no doubled icons) */
+img.wicon + a[data-wh-icon-added] {
+  background-image: none !important;
+  padding-left: 0 !important;
+}
 input.alch-qty {
   width: 64px;
 }
