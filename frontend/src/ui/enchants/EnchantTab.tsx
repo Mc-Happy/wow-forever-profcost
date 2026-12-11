@@ -32,6 +32,10 @@ import { itemName } from '../../domain/names'
 import { loadEnchantTab, type EnchantData } from '../../services/enchants'
 import { useApp } from '../../state/app'
 import { useCharacter } from '../../state/character'
+import { partyChars, useParty } from '../../state/party'
+import { partyCrafters } from '../../domain/party'
+import { ENCHANTING } from '../../domain/enchantCatalog'
+import { ByParty } from '../party/shared'
 import { SheetHeader } from '../Band'
 import { CharacterLanding } from '../character/Landing'
 import { PaperDoll } from '../character/PaperDoll'
@@ -356,6 +360,7 @@ function OptionRow({
                 : o.cost.how === 'craft'
                   ? 'craft'
                   : 'no price'}
+            {o.cost.byParty ? <ByParty who={o.cost.byParty} /> : null}
           </div>
         </td>
         <td className="num" data-v={o.perGold ?? -1}>
@@ -627,11 +632,13 @@ function SlotPlanRow({
             <>
               <Money c={pick.cost.total} />
               <div className="small muted">
-                {pick.cost.how === 'enchanter'
-                  ? 'enchanter, your mats'
-                  : pick.cost.how === 'buy'
-                    ? 'buy on AH'
-                    : 'have it crafted'}
+                {pick.cost.byParty && pick.cost.how !== 'buy'
+                  ? `${pick.cost.byParty.split(' ')[0]} ${pick.cost.how === 'enchanter' ? 'casts it, no tip' : 'crafts it'}`
+                  : pick.cost.how === 'enchanter'
+                    ? 'enchanter, your mats'
+                    : pick.cost.how === 'buy'
+                      ? 'buy on AH'
+                      : 'have it crafted'}
               </div>
             </>
           ) : null}
@@ -1203,6 +1210,14 @@ export function EnchantTab() {
   const weights = useMemo(() => fullWeights({ ...(preset?.weights ?? {}), ...(saved?.weights ?? {}) }), [preset, saved])
 
   const myEnchanting = d?.char.professions.find((p) => p.name === 'Enchanting')?.skill ?? null
+  // party crafters (and the character's own professions): no tip, kits and stones they craft
+  const partyState = useParty()
+  const crafters = useMemo(
+    () => partyCrafters(d ? [d.char, ...partyChars(partyState).filter((c) => c.slug !== d.char.slug)] : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [d, partyState.version, partyState.members],
+  )
+  const partyEnchanter = crafters.find((c) => c.prof === ENCHANTING && c.slug !== d?.char.slug) ?? null
   const saveOpts = (o: Opts) => {
     const clean = {
       tipG: Math.max(0, Number(o.tipG) || 0),
@@ -1266,11 +1281,12 @@ export function EnchantTab() {
             manual,
             faction: d.char.faction,
             enchanterSkill: opts.enchanterSkill || null,
+            party: crafters,
           })
         : [],
     // dataVersion: prices changed in the store
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [d, weights, opts.tipG, opts.enchanterSkill, manual, dataVersion],
+    [d, weights, opts.tipG, opts.enchanterSkill, manual, dataVersion, crafters],
   )
 
   const budget = opts.budgetG > 0 ? opts.budgetG * 10000 : null
@@ -1343,6 +1359,16 @@ export function EnchantTab() {
                 onClick={() => saveOpts({ ...opts, enchanterSkill: myEnchanting })}
               >
                 use mine ({myEnchanting})
+              </button>
+            ) : null}
+            {partyEnchanter && partyEnchanter.skill !== opts.enchanterSkill ? (
+              <button
+                type="button"
+                className="fchip-btn"
+                data-tip-text="Your party's enchanter: no tip for what they can cast"
+                onClick={() => saveOpts({ ...opts, enchanterSkill: partyEnchanter.skill })}
+              >
+                party: {partyEnchanter.who.split(' ')[0]} ({partyEnchanter.skill})
               </button>
             ) : null}
             <label

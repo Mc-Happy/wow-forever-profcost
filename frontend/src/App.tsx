@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { hubOf, rememberTool, useApp, type Tab } from './state/app'
 import { useCharacter } from './state/character'
+import { useParty } from './state/party'
 import { source } from './state/source'
 import { CompanionTip } from './ui/Companion'
 
@@ -62,6 +63,7 @@ export default function App() {
   useEffect(() => {
     void initHouses().then(refreshStatus)
     if (useCharacter.getState().name) void useCharacter.getState().load() // the saved character
+    void useParty.getState().loadAll() // party members (hero switch, party crafters in the Enchants tab)
     const stopHouses = watchHouseForm()
     const t = setInterval(refreshStatus, 60000)
     startWatch() // watchlist checks + notifications run whichever tab is open

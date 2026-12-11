@@ -376,6 +376,32 @@ describe('plan', () => {
     expect(legs.options.find((o) => o.cand.kind === 'item')?.blocked).toBeNull()
   })
 
+  it('party crafters: no tip for what they can make, their skill lifts the enchanter limit', () => {
+    store.prices = { items: {}, snapshot: 's', lastUpdated: 'u' }
+    price(DUST, 300, 50)
+    price(LEATHER, 1000, 100)
+    price(KIT, 15000, 3)
+    const w = fullWeights(findPreset('Hunter', 'Marksmanship')!.weights)
+    const cands = buildCandidates(cats, tips)
+    const base = { weights: w, tip: 1000, itemLevels: new Map(), manual: {}, faction: 'A' }
+    const solo = planAll(ch, cands, cats, base).find((s) => s.gear.slot === 'WRIST')!
+    expect(solo.best?.cost.total).toBe(2 * 300 + 1000)
+    expect(solo.best?.cost.byParty).toBeNull()
+    const party = [
+      { prof: 333, skill: 175, who: 'Selene Brightoak' },
+      { prof: 165, skill: 235, who: 'Garrick Rook' },
+    ]
+    const withParty = planAll(ch, cands, cats, { ...base, party, enchanterSkill: 1 })
+    const wrist = withParty.find((s) => s.gear.slot === 'WRIST')!
+    expect(wrist.best?.cost).toMatchObject({ total: 2 * 300, tip: 0, byParty: 'Selene Brightoak' })
+    expect(wrist.best?.blocked).toBeNull()
+    const kit = withParty.find((s) => s.gear.slot === 'CHEST')!.options.find((o) => o.cand.id === KIT)!
+    expect(kit.cost.byParty).toBe('Garrick Rook')
+    // too low a skill: no party maker, the tip and the enchanter limit are back
+    const weak = planAll(ch, cands, cats, { ...base, party: [{ prof: 333, skill: 0, who: 'X' }] })
+    expect(weak.find((s) => s.gear.slot === 'WRIST')!.best?.cost.byParty ?? null).toBeNull()
+  })
+
   it('blocks by character level and item level', () => {
     store.prices = { items: {}, snapshot: 's', lastUpdated: 'u' }
     price(LEATHER, 1000, 100)

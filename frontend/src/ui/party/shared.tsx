@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { findPreset, fullWeights, PRESETS, presetKey, type Weights } from '../../domain/buildWeights'
 import type { Character } from '../../domain/character'
-import { ROLE_LABEL, roleOf, type Role } from '../../domain/party'
+import { ROLE_LABEL, type Role } from '../../domain/party'
 import { partyChars, useParty } from '../../state/party'
 import { ls } from '../../state/storage'
 import { classColor, classIcon, LARGE_ICON } from '../character/classes'
@@ -53,5 +53,15 @@ export function usePartyChars() {
   useEffect(() => {
     void useParty.getState().loadAll()
   }, [s.members])
-  return { ...s, list: partyChars(s), roleOf }
+  return { ...s, list: partyChars(s) }
+}
+
+/** "· by Selene" tag on an enchant a party member can make (no tip). */
+export function ByParty({ who }: { who: string }) {
+  return (
+    <span className="by-party" data-tip-text={`${who} can make this (party crafter): no tip`}>
+      {' '}
+      · by {who.split(' ')[0]}
+    </span>
+  )
 }

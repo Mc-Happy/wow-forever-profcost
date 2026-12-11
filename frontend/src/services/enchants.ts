@@ -58,6 +58,28 @@ export async function loadEnchantTab(
   refresh = false,
   onStatus: Status = quiet,
 ): Promise<EnchantData> {
+  const d = await loadEnchantData(src, [char], refresh, onStatus)
+  return { char, cats: d.cats, cands: d.cands, itemLevels: d.itemLevels, items: d.items }
+}
+
+export interface PartyEnchantData {
+  chars: Character[]
+  cats: Map<number, Catalog>
+  cands: Candidate[]
+  itemLevels: Map<number, number | null>
+  items: ItemsLike
+}
+
+/**
+ * Catalogs, effects and prices for several characters at once (the party): one catalog load, the union of every
+ * member's fitting candidates priced once.
+ */
+export async function loadEnchantData(
+  src: DataSource,
+  chars: Character[],
+  refresh = false,
+  onStatus: Status = quiet,
+): Promise<PartyEnchantData> {
   onStatus('Loading recipes (Enchanting, Leatherworking, Engineering, Blacksmithing)…')
   await loadPrices(src, false)
   const cats = new Map<number, Catalog>()
@@ -68,12 +90,13 @@ export async function loadEnchantTab(
       console.warn(`catalog ${p} unavailable`, e)
     }
   }
-  const extra = char.gear.flatMap((g) => (g.enchant?.sourceItem ? [g.enchant.sourceItem.id] : []))
-  const keys = [...candidateTipKeys(cats, extra), ...char.gear.map((g) => `item:${g.id}`)]
+  const gear = chars.flatMap((c) => c.gear)
+  const extra = [...new Set(gear.flatMap((g) => (g.enchant?.sourceItem ? [g.enchant.sourceItem.id] : [])))]
+  const keys = [...candidateTipKeys(cats, extra), ...new Set(gear.map((g) => `item:${g.id}`))]
   await loadTips(src, keys, (d, n) => onStatus(`Reading enchant effects ${d}/${n}…`))
   const cands = buildCandidates(cats, tips, extra)
   const itemLevels = new Map(
-    char.gear.map((g) => [
+    gear.map((g) => [
       g.id,
       (() => {
         const t = tips.get(`item:${g.id}`)
@@ -82,8 +105,8 @@ export async function loadEnchantTab(
     ]),
   )
 
-  // price only what fits this character's gear: reagents, finished items, recipe items (+ one level of sub-reagents)
-  const fitting = cands.filter((c) => char.gear.some((g) => fits(c.rule, g)))
+  // price only what fits the characters' gear: reagents, finished items, recipe items (+ one level of sub-reagents)
+  const fitting = cands.filter((c) => gear.some((g) => fits(c.rule, g)))
   const ids = new Set<number>()
   for (const c of fitting) {
     if (c.kind === 'item') ids.add(c.id)
@@ -105,7 +128,7 @@ export async function loadEnchantTab(
   } catch (e) {
     console.warn('market series unavailable', e)
   }
-  await loadInfos(src, [...list, ...char.gear.map((g) => g.id)])
+  await loadInfos(src, [...list, ...gear.map((g) => g.id)])
   for (const cat of cats.values()) resetCostMemo(cat)
 
   const items: ItemsLike = { items: {} }
@@ -117,5 +140,5 @@ export async function loadEnchantTab(
     if (info?.name && !items.items[id]) items.items[id] = { name: info.name, quality: info.quality ?? 1 }
   }
   onStatus('')
-  return { char, cats, cands, itemLevels, items }
+  return { chars, cats, cands, itemLevels, items }
 }

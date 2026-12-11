@@ -32,6 +32,8 @@ export interface EnchantCost {
   buy: Walk | null
   /** tip for the enchanter (spell enchants only) */
   tip: Copper
+  /** a party member can cast / craft it ("First Surname"): no tip, and crafting is a real option */
+  byParty?: string | null
 }
 
 export interface Option {
@@ -80,6 +82,21 @@ export interface PlanOpts {
   faction: string
   /** Enchanting skill of the enchanter you use; null = any enchanter (no limit) */
   enchanterSkill?: number | null
+  /** party crafters (best member per profession): they cast without a tip and craft kits / stones */
+  party?: PartyCrafterRef[]
+}
+
+export interface PartyCrafterRef {
+  prof: number
+  skill: number
+  who: string
+}
+
+/** The party member who can make this candidate (casts the spell / crafts the item), if any. */
+export function partyMaker(c: Candidate, party: PartyCrafterRef[] | undefined): PartyCrafterRef | null {
+  if (!party?.length || c.prof == null || !c.recipe) return null
+  const need = learnSkill(c.recipe).skill
+  return party.find((p) => p.prof === c.prof && p.skill >= need) ?? null
 }
 
 function matLine(cat: Catalog | undefined, id: number, qty: number, unitCost: UnitCostFn | null): MatLine {
@@ -125,8 +142,10 @@ export function resetCostMemo(cat: Catalog) {
 export function enchantCost(
   c: Candidate,
   cats: Map<number, Catalog>,
-  opts: Pick<PlanOpts, 'tip' | 'faction'>,
+  opts: Pick<PlanOpts, 'tip' | 'faction' | 'party'>,
 ): EnchantCost {
+  const maker = partyMaker(c, opts.party)
+  const byParty = maker?.who ?? null
   const cat = c.prof != null ? cats.get(c.prof) : undefined
   const uc = unitCostFor(cat, opts.faction)
   const recipeMats = (c.recipe?.reagents ?? []).map(([id, q]) =>
@@ -134,8 +153,9 @@ export function enchantCost(
   )
   const matsTotal = c.recipe ? sumMats(recipeMats) : null
   if (c.kind === 'spell') {
-    const total = matsTotal == null ? null : matsTotal + opts.tip
-    return { total, how: total == null ? 'none' : 'enchanter', mats: recipeMats, matsTotal, buy: null, tip: opts.tip }
+    const tip = maker ? 0 : opts.tip
+    const total = matsTotal == null ? null : matsTotal + tip
+    return { total, how: total == null ? 'none' : 'enchanter', mats: recipeMats, matsTotal, buy: null, tip, byParty }
   }
   const buy = walkBook(c.id, 1)
   const buyTotal = buy.noPrice ? null : buy.cost
@@ -148,7 +168,7 @@ export function enchantCost(
     how = 'craft'
     total = matsTotal
   }
-  return { total, how, mats: recipeMats, matsTotal, buy, tip: 0 }
+  return { total, how, mats: recipeMats, matsTotal, buy, tip: 0, byParty }
 }
 
 function blockedReason(
@@ -157,6 +177,7 @@ function blockedReason(
   g: Gear,
   itemLevels: Map<number, number | null>,
   enchanterSkill: number | null,
+  byParty: string | null = null,
 ): { text: string; block: Block } | null {
   const e = c.effect
   if (e.reqLevel != null && e.reqLevel > ch.level)
@@ -169,8 +190,9 @@ function blockedReason(
         block: { kind: 'itemLevel', gap: e.minItemLevel - il },
       }
   }
-  // only Enchanting spells: kits, scopes, stones and oils can be bought on the AH
-  if (enchanterSkill != null && c.kind === 'spell' && c.prof === ENCHANTING && c.recipe) {
+  // only Enchanting spells: kits, scopes, stones and oils can be bought on the AH (a party enchanter who can cast it
+  // counts too)
+  if (enchanterSkill != null && c.kind === 'spell' && c.prof === ENCHANTING && c.recipe && !byParty) {
     const need = learnSkill(c.recipe).skill
     if (need > enchanterSkill)
       return { text: `needs Enchanting ${need}`, block: { kind: 'skill', gap: need - enchanterSkill } }
@@ -200,7 +222,7 @@ export function slotPlan(
     const gain = c.effect.temporary ? value : value - current
     const cost = enchantCost(c, cats, opts)
     const perGold = cost.total != null && cost.total > 0 && gain > 0 ? gain / (cost.total / 10000) : null
-    const br = blockedReason(c, ch, g, opts.itemLevels, opts.enchanterSkill ?? null)
+    const br = blockedReason(c, ch, g, opts.itemLevels, opts.enchanterSkill ?? null, cost.byParty ?? null)
     const o: Option = {
       cand: c,
       value,
