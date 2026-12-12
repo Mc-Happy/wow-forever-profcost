@@ -493,8 +493,13 @@ export function span(rows: GqPick[], slot: string): { min: number; max: number }
 
 /** 0–100: where a score sits between the worst and the best of the list. */
 export function gqIndex(score: number, s: { min: number; max: number } | null): number {
+  return Math.round(gqIndexRaw(score, s))
+}
+
+/** The index unrounded (for gear score changes, so small upgrades do not round away). */
+export function gqIndexRaw(score: number, s: { min: number; max: number } | null): number {
   if (!s || s.max <= s.min) return 100
-  return Math.round(Math.min(100, Math.max(0, ((score - s.min) / (s.max - s.min)) * 100)))
+  return Math.min(100, Math.max(0, ((score - s.min) / (s.max - s.min)) * 100))
 }
 
 // ---------------------------------------------------------------- worn gear
@@ -575,6 +580,8 @@ export interface BarRow {
   gqSlot: string
   gear: Gear | null
   index: number
+  /** the index unrounded */
+  raw: number
   worn: WornScore | null
   /** weapons scored as one loadout (a two-hander against the best pair) */
   loadout: boolean
@@ -587,6 +594,8 @@ export interface GearScore {
   score: number
   /** rows scored from Wowhead tooltips or not at all */
   estimated: number
+  /** weapons scored as one loadout: the worn pair's points and the best loadout's */
+  loadout: { worn: number; best: number } | null
 }
 
 /** The addon's words for a gear score. */
@@ -602,11 +611,15 @@ export function gearScore(c: Ctx, char: Character, tips: Map<number, string>): G
   const wornOf = (g: Gear | undefined) => (g ? wornScore(c, g, tips) : null)
   // one index for the weapon set when a two-hander and a pair compete (the addon's loadout index)
   let loadoutIndex: number | null = null
+  let loadout: GearScore['loadout'] = null
   if (twoHandCompetes(c.d.cls, c.spec.id) && (isTwoHand(main) || (main && offG))) {
     const best = bestLoadout(c)
     const m = wornOf(main)?.score ?? 0
     const o = isTwoHand(main) ? 0 : (wornOf(offG)?.score ?? 0)
-    if (best > 0) loadoutIndex = gqIndex(m + o, { min: 0, max: best })
+    if (best > 0) {
+      loadoutIndex = gqIndex(m + o, { min: 0, max: best })
+      loadout = { worn: m + o, best }
+    }
   }
   const rows: BarRow[] = []
   for (const slot of GQ_BAR_SLOTS) {
@@ -619,15 +632,68 @@ export function gearScore(c: Ctx, char: Character, tips: Map<number, string>): G
     if (slot === 'OFF_HAND' && isTwoHand(main) && loadoutIndex === null) continue // the two-hander fills it
     if (weapon && loadoutIndex !== null) {
       const shown = slot === 'OFF_HAND' && isTwoHand(main) ? main! : g
-      rows.push({ slot, gqSlot, gear: shown, index: loadoutIndex, worn, loadout: true })
+      const raw = gqIndexRaw(loadout!.worn, { min: 0, max: loadout!.best })
+      rows.push({ slot, gqSlot, gear: shown, index: loadoutIndex, raw, worn, loadout: true })
       continue
     }
-    const index = g && worn && worn.source !== 'none' ? gqIndex(worn.score, span(list, gqSlot)) : 0
-    rows.push({ slot, gqSlot, gear: g, index, worn, loadout: false })
+    const raw = g && worn && worn.source !== 'none' ? gqIndexRaw(worn.score, span(list, gqSlot)) : 0
+    rows.push({ slot, gqSlot, gear: g, index: Math.round(raw), raw, worn, loadout: false })
   }
   const score = rows.length ? rows.reduce((a, r) => a + Math.max(0, r.index), 0) / rows.length : 0
   const estimated = rows.filter((r) => r.gear && r.worn && (r.worn.source === 'tooltip' || r.worn.source === 'none'))
-  return { spec: c.spec, rows, score: Math.min(100, score), estimated: estimated.length }
+  return { spec: c.spec, rows, score: Math.min(100, score), estimated: estimated.length, loadout }
+}
+
+/** How one upgrade moves the character's gear score (0–100). */
+export interface GsGain {
+  /** gear score points added */
+  gain: number
+  before: number
+  after: number
+  /** the slot's index before and after (weapons: the loadout's) */
+  from: number
+  to: number
+  /** the level it is measured at */
+  at: number
+  /** weapons scored as one set: from / to are the set's index */
+  loadout: boolean
+}
+
+/**
+ * Gear score change of an item replacing what is worn at `level`: its slot index change over the number of scored
+ * slots (rings / trinkets replace the weaker one; weapons scored as one loadout move every loadout row).
+ */
+export function gsGainer(
+  c: Ctx,
+  char: Character,
+  tips: Map<number, string>,
+  level = c.level,
+): (gqSlot: string, delta: number, score: number) => GsGain | null {
+  const at: Ctx = { ...c, level }
+  const gs = gearScore(at, char, tips)
+  const n = gs.rows.length
+  const spans = new Map<string, { min: number; max: number } | null>()
+  return (gqSlot, delta, score) => {
+    if (!n) return null
+    const weapon = gqSlot === 'MainHand' || gqSlot === 'SecondaryHand'
+    const lrows = weapon && gs.loadout ? gs.rows.filter((r) => r.loadout) : []
+    let from: number, to: number, k: number
+    if (lrows.length && gs.loadout) {
+      from = lrows[0].raw
+      to = gqIndexRaw(gs.loadout.worn + delta, { min: 0, max: gs.loadout.best })
+      k = lrows.length
+    } else {
+      const rows = gs.rows.filter((r) => r.gqSlot === gqSlot)
+      if (!rows.length) return null
+      if (!spans.has(gqSlot)) spans.set(gqSlot, span(band(at, gqSlot), gqSlot))
+      from = Math.min(...rows.map((r) => r.raw))
+      to = gqIndexRaw(score, spans.get(gqSlot)!)
+      k = 1
+    }
+    const gain = (k * (to - from)) / n
+    const loadout = lrows.length > 0
+    return { gain, before: gs.score, after: Math.min(100, gs.score + gain), from, to, at: level, loadout }
+  }
 }
 
 // ---------------------------------------------------------------- upgrades
@@ -643,6 +709,8 @@ export interface Upgrade {
   partner?: GqPick
   /** how long it stays near the top from when it can be worn */
   life: Staying
+  /** how it moves the character's gear score (long-term picks: at the level they can be worn from) */
+  gs: GsGain | null
 }
 
 export interface SlotUpgrades {
@@ -661,6 +729,12 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
   const at: Ctx = { ...c, level }
   const out: SlotUpgrades[] = []
   const seen = new Set<string>()
+  const gainers = new Map<number, ReturnType<typeof gsGainer>>()
+  const gainAt = (l: number) => {
+    let g = gainers.get(l)
+    if (!g) gainers.set(l, (g = gsGainer(c, char, tips, l)))
+    return g
+  }
   for (const slot of GQ_BAR_SLOTS) {
     const gqSlot = GQ_SLOT[slot]
     if (seen.has(gqSlot)) continue
@@ -679,17 +753,23 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
     const upgrade = (p: GqPick): Upgrade => {
       const w = weapons?.(p)
       const fact = c.d.facts.get(p.id) ?? null
+      const delta = w ? w.delta : p.score - baseline
       return {
         pick: p,
         fact,
-        delta: w ? w.delta : p.score - baseline,
+        delta,
         index: gqIndex(p.score, s),
         ...(w?.partner ? { partner: w.partner } : {}),
         life: staying(at, gqSlot, p, fact?.reqLevel ?? p.minLevel),
+        gs: gainAt(level)(gqSlot, delta, p.score),
       }
     }
     const rows = list.map(upgrade)
-    out.push({ gqSlot, worn, baseline, rows, longTerm: longTermPick(at, gqSlot, worn, upgrade) })
+    let longTerm = longTermPick(at, gqSlot, worn, upgrade)
+    // a pick that arrives later is measured where it can be worn (today it would only hit the list's top)
+    if (longTerm && longTerm.life.from > level)
+      longTerm = { ...longTerm, gs: gainAt(longTerm.life.from)(gqSlot, longTerm.delta, longTerm.pick.score) }
+    out.push({ gqSlot, worn, baseline, rows, longTerm })
   }
   return out
 }

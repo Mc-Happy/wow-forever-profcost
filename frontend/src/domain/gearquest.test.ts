@@ -12,6 +12,7 @@ import {
   GqFormatError,
   gqIndex,
   gqSpecFor,
+  gsGainer,
   itemScore,
   readGqData,
   slotUpgrades,
@@ -332,6 +333,53 @@ describe('upgrades', () => {
     expect(ah.map((u) => [u.pick.id, u.perGold])).toEqual([[1001, 5]])
     expect(ahUpgrades(slots, prices, 40).map((u) => u.pick.id)).toEqual([1003, 1001])
     expect(ahUpgrades(slots, null, 40)).toEqual([])
+  })
+})
+
+describe('gear score gain', () => {
+  // the unrounded average the gain is measured against
+  const rawScore = (c: Character, level = c.level) => {
+    const rows = gearScore({ ...ctx(c), level }, c, new Map()).rows
+    return rows.reduce((a, r) => a + r.raw, 0) / rows.length
+  }
+  const swap = (c: Character, slot: string, id: number) =>
+    ({ ...c, gear: [...c.gear.filter((g) => g.slot !== slot), gear(slot, id)] }) as Character
+  const gainOf = (c: Character, gqSlot: string, id: number) =>
+    slotUpgrades(ctx(c), c, new Map())
+      .find((s) => s.gqSlot === gqSlot)!
+      .rows.find((u) => u.pick.id === id)!.gs!
+
+  it('equals the gear score with the item worn minus the score now', () => {
+    const c = char([gear('CHEST', 1002), gear('FINGER_1', 2002)])
+    // a normal slot, the empty ring of a pair, an empty slot
+    for (const [slot, gqSlot, id] of [
+      ['CHEST', 'Chest', 1003],
+      ['FINGER_2', 'Finger', 2001],
+      ['LEGS', 'Legs', 4003],
+    ] as const) {
+      const g = gainOf(c, gqSlot, id)
+      expect(g.gain).toBeCloseTo(rawScore(swap(c, slot, id)) - rawScore(c))
+      expect(g.after - g.before).toBeCloseTo(g.gain)
+    }
+    // a full pair: the weaker ring is the one replaced
+    const two = char([gear('FINGER_1', 2003), gear('FINGER_2', 2002)])
+    expect(gainOf(two, 'Finger', 2001).gain).toBeCloseTo(rawScore(swap(two, 'FINGER_1', 2001)) - rawScore(two))
+  })
+
+  it('weapons in one loadout move both hand rows', () => {
+    const w = char([gear('MAIN_HAND', 3001, { inv: 'TWOHWEAPON' })])
+    // 8 + 7 against the 24-point two-hander: the loadout index drops from 100 to 62.5 on both of 6 rows
+    const g = gainOf(w, 'SecondaryHand', 3002)
+    expect(g).toMatchObject({ from: 100, to: 62.5 })
+    expect(g.gain).toBeCloseTo((2 * (62.5 - 100)) / 6)
+  })
+
+  it('a long-term pick arriving later is measured at the level it can be worn', () => {
+    const c = char([gear('LEGS', 4001)])
+    const s = slotUpgrades(ctx(c), c, new Map()).find((x) => x.gqSlot === 'Legs')!
+    expect(s.longTerm?.gs).toMatchObject({ at: 37, from: 0, to: 100 })
+    expect(s.longTerm!.gs!.gain).toBeCloseTo(rawScore(swap(c, 'LEGS', 4002), 37) - rawScore(c, 37))
+    expect(gsGainer(ctx(c), c, new Map(), 37)('Legs', 10, 15)!.gain).toBeCloseTo(100 / 6)
   })
 })
 

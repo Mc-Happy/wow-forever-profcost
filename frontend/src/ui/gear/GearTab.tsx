@@ -336,6 +336,24 @@ function LongTermLine({ u, cat }: { u: Upgrade; cat: ItemsLike }) {
   )
 }
 
+/** Second line of a gain: how the upgrade moves the character's 0–100 gear score. */
+function GsLine({ u, level }: { u: Upgrade; level: number }) {
+  const g = u.gs
+  if (!g || Math.abs(g.gain) < 0.005) return null
+  const n = Math.abs(g.gain) < 0.05 ? '<0.1' : Math.abs(g.gain).toFixed(1)
+  const sign = g.gain > 0 ? '+' : '−'
+  const tip =
+    `Gear score ${g.before.toFixed(1)} → ${g.after.toFixed(1)} with this item ` +
+    `(${g.loadout ? 'weapon set' : slotName(u.pick.slot)} index ${Math.round(g.from)} → ${Math.round(g.to)})` +
+    (g.at !== level ? ` at level ${g.at}` : '')
+  return (
+    <span className={`gq-gs small${g.gain > 0 ? '' : ' muted'}`} data-tip-text={tip}>
+      GS {sign}
+      {n}
+    </span>
+  )
+}
+
 type SortCol = 'slot' | 'index' | 'points' | 'gain'
 
 /** Gain of the best upgrade not already worn (null: best in slot). */
@@ -399,9 +417,12 @@ function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike;
                 </div>
               </div>
               <Strip life={u.life} level={level} />
-              <span className={u.delta > 0.005 ? 'gain' : 'muted'}>
-                {u.delta > 0.005 ? '+' : ''}
-                {pts(u.delta)}
+              <span className="gq-gain-cell">
+                <span className={u.delta > 0.005 ? 'gain' : 'muted'}>
+                  {u.delta > 0.005 ? '+' : ''}
+                  {pts(u.delta)}
+                </span>
+                <GsLine u={u} level={level} />
               </span>
             </li>
           )
@@ -429,7 +450,10 @@ function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike;
               </div>
             </div>
             <Strip life={lt.life} level={level} />
-            <span className="gain">+{pts(lt.delta)}</span>
+            <span className="gq-gain-cell">
+              <span className="gain">+{pts(lt.delta)}</span>
+              <GsLine u={lt} level={level} />
+            </span>
           </li>
         ) : null}
       </ol>
@@ -480,7 +504,7 @@ function SlotTable({
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir
     })
   }, [slots, rows, sort])
-  const th = (col: SortCol, label: string) => (
+  const th = (col: SortCol, label: string, tip?: string) => (
     <th
       className="sortable"
       tabIndex={0}
@@ -492,6 +516,14 @@ function SlotTable({
       }}
     >
       {label}
+      {tip ? (
+        <>
+          {' '}
+          <span data-tip={tip} className="info" tabIndex={0}>
+            ⓘ
+          </span>
+        </>
+      ) : null}
     </th>
   )
   const allOpen = open.size === slots.length
@@ -514,7 +546,7 @@ function SlotTable({
             {th('index', 'Index')}
             {th('points', 'Points')}
             <th>Best upgrade</th>
-            {th('gain', 'Gain')}
+            {th('gain', 'Gain', 'gqGain')}
           </tr>
         </thead>
         <tbody>
@@ -586,7 +618,16 @@ function SlotTable({
                   )}
                   {s.longTerm && !samePick(best, s.longTerm) ? <LongTermLine u={s.longTerm} cat={cat} /> : null}
                 </td>
-                <td data-v={best?.delta ?? 0}>{best ? <b className="gain">+{pts(best.delta)}</b> : '–'}</td>
+                <td data-v={best?.delta ?? 0}>
+                  {best ? (
+                    <span className="gq-gain-cell">
+                      <b className="gain">+{pts(best.delta)}</b>
+                      <GsLine u={best} level={level} />
+                    </span>
+                  ) : (
+                    '–'
+                  )}
+                </td>
               </tr>,
               isOpen ? (
                 <tr key={`${s.gqSlot}-list`} className="legacy-detail-row gq-detail-row">
@@ -629,7 +670,12 @@ function AhTable({ slots, cat, level }: { slots: SlotUpgrades[]; cat: ItemsLike;
           <tr>
             <th>Item</th>
             <th>Slot</th>
-            <th>Gain</th>
+            <th>
+              Gain{' '}
+              <span data-tip="gqGain" className="info" tabIndex={0}>
+                ⓘ
+              </span>
+            </th>
             <th>Price</th>
             <th>Gain / g</th>
             <th>
@@ -664,7 +710,10 @@ function AhTable({ slots, cat, level }: { slots: SlotUpgrades[]; cat: ItemsLike;
               </td>
               <td>{slotName(u.gqSlot)}</td>
               <td data-v={u.delta}>
-                <b className="gain">+{pts(u.delta)}</b>
+                <span className="gq-gain-cell">
+                  <b className="gain">+{pts(u.delta)}</b>
+                  <GsLine u={u} level={level} />
+                </span>
               </td>
               <td>
                 <Money c={u.price} />
