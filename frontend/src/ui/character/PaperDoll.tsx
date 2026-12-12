@@ -1,5 +1,7 @@
 // Armory-style paper-doll: equipped items in two columns around a medallion, weapons below. Each slot shows its item
 // level, the enchant on it now and – when the enchant plan has one – the planned upgrade (click: jump to its plan row).
+// Other tools can put their own line under each slot (`badges`) and their own note in the centre (`center`).
+import type { ReactNode } from 'react'
 import { WH_URL } from '../../domain/constants'
 import type { Character, Gear } from '../../domain/character'
 import type { Option } from '../../domain/enchantPlan'
@@ -52,12 +54,14 @@ function Slot({
   g,
   ilvl,
   pick,
+  badge,
   side,
 }: {
   slot: string
   g: Gear | undefined
   ilvl: number | null
   pick: Option | undefined
+  badge: ReactNode
   side: 'l' | 'r' | 'b'
 }) {
   if (!g)
@@ -66,6 +70,7 @@ function Slot({
         <span className="pd-icon" aria-hidden="true" />
         <span className="pd-text">
           <span className="pd-name muted">{EMPTY_NAME[slot] ?? slot}</span>
+          {badge}
         </span>
       </div>
     )
@@ -111,6 +116,7 @@ function Slot({
             ↑ {shortName(pick.cand.name)} <b>+{fmtPts(pick.gain)}</b> · <Money c={pick.cost.total} />
           </button>
         ) : null}
+        {badge}
       </span>
     </div>
   )
@@ -119,11 +125,17 @@ function Slot({
 export function PaperDoll({
   char,
   itemLevels,
-  picks,
+  picks = new Map(),
+  badges,
+  center,
 }: {
   char: Character
   itemLevels: Map<number, number | null> | null
-  picks: Map<string, Option>
+  picks?: Map<string, Option>
+  /** slot → a line under the item */
+  badges?: Map<string, ReactNode>
+  /** replaces the enchant-plan note in the centre */
+  center?: ReactNode
 }) {
   const bySlot = new Map(char.gear.map((g) => [g.slot, g]))
   const cell = (slot: string, side: 'l' | 'r' | 'b') => {
@@ -135,6 +147,7 @@ export function PaperDoll({
         g={g}
         ilvl={g ? (itemLevels?.get(g.id) ?? null) : null}
         pick={picks.get(slot)}
+        badge={badges?.get(slot) ?? null}
         side={side}
       />
     )
@@ -153,8 +166,10 @@ export function PaperDoll({
             </div>
           )}
           <Emblem size={34} />
-          <p className="pd-center-note">
-            {upgrades ? (
+          <div className="pd-center-note">
+            {center !== undefined ? (
+              center
+            ) : upgrades ? (
               <>
                 <b>{upgrades}</b> planned enchant upgrade{upgrades === 1 ? '' : 's'}
                 <br />
@@ -165,7 +180,7 @@ export function PaperDoll({
             ) : (
               <span className="muted small">Enchant upgrades appear here once prices are loaded</span>
             )}
-          </p>
+          </div>
         </div>
         <div className="pd-col">{RIGHT.map((s) => cell(s, 'r'))}</div>
       </div>

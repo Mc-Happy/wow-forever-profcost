@@ -158,6 +158,9 @@ Notes:
 - Recipes, guides, item and spell data: [Wowhead](https://www.wowhead.com/forever).
 - Auction prices and history: [Undermine Exchange](https://undermine.exchange) API and the Blizzard Battle.net API.
 - Character profiles (Enchants tab): the Blizzard Battle.net Profile API.
+- Gear lists and scores (Gear tab): [GearQuest Forever](https://www.curseforge.com/wow/addons/gearquest-forever) by
+  weber8210 (All Rights Reserved). The visitor's browser reads its tables from the addon's GitHub repository; this
+  repository and the published site hold no copy of them.
 
 World of Warcraft and related names are trademarks of Blizzard Entertainment, Inc. This is a fan-made tool. It is not
 affiliated with or endorsed by Blizzard, Wowhead or Undermine Exchange. Data belongs to its respective owners.
@@ -491,6 +494,24 @@ the character's build, with the AH cost and what an enchanter needs to make it.
 * **GitHub Pages** – the static snapshot includes the characters listed in `characters` (config) or
   `PROFCOST_CHARACTERS` (comma-separated; Actions variable `PROFCOST_CHARACTERS`) and the tooltip texts. Those
   characters become public on the site (the armory is public anyway); any other name needs a local backend.
+
+## Gear score (GearQuest Forever)
+
+The **Gear** tool in the Character hub scores the loaded character's worn gear with the ranked lists of the
+[GearQuest Forever](https://www.curseforge.com/wow/addons/gearquest-forever) addon (class, spec, level, faction).
+
+* **Data** – the browser fetches `GearQuest/_generated/*.lua` from `github.com/Henrik8210/gear-quest-forever` at a
+  pinned commit (or *latest* on `main`), parses the Lua tables (`domain/luaTable.ts`) and keeps the text in
+  IndexedDB. Nothing is proxied, cached server-side or published: the static build's leak guard fails if GearQuest
+  rows appear in `site/`, and `*.generated.lua` is git-ignored. CSP `connect-src` allows `raw.githubusercontent.com`.
+  A changed table format shows "GearQuest data unavailable" instead of wrong numbers.
+* **Score** – the addon's formula: (Σ stat × weight + DPS × weight) × armor-type factor; items in its lists use its
+  own score (procs included), random-enchantment items the roll the armory shows, unlisted items their Wowhead
+  tooltip (marked *est.*). Slot index 0–100 against the list's worst / best (rings and trinkets: second best);
+  weapons as one loadout; gear score = average, empty slots 0.
+* **Upgrades** – per slot the list at your level (or a later one) with gain, source, zone / NPC / quest; and the
+  ones listed on the auction house now, by gain per gold (random suffixes: any roll). Party roster cards show
+  each member's score.
 
 ## Transmutes
 

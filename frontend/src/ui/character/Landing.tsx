@@ -4,6 +4,10 @@ import { SheetHeader } from '../Band'
 
 const PURPOSE: Record<Tab, [string, string]> = {
   enchants: ['Enchant plan', 'Load a character: best enchant per slot for your build, priced from the AH'],
+  gear: [
+    'Gear score',
+    'Your gear scored 0–100 against the best pieces for your level, with upgrades and where to get them',
+  ],
   estimator: ['Estimator', 'Cheapest way to level a profession in your Alchemy slot, net of resale'],
   legacy: ['Legacy points', 'Cheapest order to earn the remaining legacy-point milestones'],
   alchemy: ['Potions', 'Pick potions and quantities: shopping list, checklist and when to buy'],

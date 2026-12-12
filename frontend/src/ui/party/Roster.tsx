@@ -11,6 +11,35 @@ import { source } from '../../state/source'
 import { Empty, Insight } from '../blocks'
 import { classColor } from '../character/classes'
 import { MemberAvatar, RoleBadge, savedWeights, usePartyChars } from './shared'
+import { gearScoreWord, GQ_SLOT_LABEL } from '../../domain/gearquest'
+import { useCharGq } from '../../state/gearquest'
+import { IndexBadge } from '../gear/GearTab'
+
+/** The member's GearQuest gear score (loads the class's lists from the addon's GitHub on first use). */
+function GearLine({ c }: { c: Character }) {
+  const gq = useCharGq(c)
+  const activate = useParty((s) => s.activate)
+  if (gq.error) return <p className="mc-gear small muted">Gear score unavailable</p>
+  if (!gq.score) return <p className="mc-gear small muted">Scoring gear…</p>
+  const n = Math.round(gq.score.score)
+  const weak = [...gq.score.rows].sort((a, b) => a.index - b.index).slice(0, 2)
+  return (
+    <p className="mc-gear small">
+      <button
+        type="button"
+        className="linkish"
+        data-tip-text="GearQuest gear score: worn gear against the best pieces for this class, spec and level – open the Gear page"
+        onClick={() => void activate(c.slug).then(() => useApp.getState().set({ tab: 'gear' }))}
+      >
+        Gear score <IndexBadge index={n} /> {gearScoreWord(n)}
+      </button>
+      <span className="muted">
+        {' '}
+        · weakest {weak.map((r) => `${GQ_SLOT_LABEL[r.gqSlot] ?? r.gqSlot} ${r.index}`).join(', ')}
+      </span>
+    </p>
+  )
+}
 
 function AddMember() {
   const add = useParty((s) => s.add)
@@ -97,6 +126,7 @@ function MemberCard({ c, active }: { c: Character; active: boolean }) {
           </li>
         ))}
       </ul>
+      <GearLine c={c} />
       <div className="mc-enchants">
         <span className={`tag ${pct >= 0.75 ? 'good' : pct >= 0.4 ? 'warn' : 'bad'}`}>
           Enchanted {audit.enchanted}/{audit.slots}

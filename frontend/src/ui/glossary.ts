@@ -364,6 +364,18 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
       "Which recipes to craft at which skill. Cheapest = built from today's prices; guides = fixed routes from Wowhead.",
     long: '',
   },
+  gqScore: {
+    term: 'Gear score (GearQuest)',
+    short:
+      "The average GearQuest index of your worn gear: each slot reads 0–100, where 100 is the best piece in the addon's list for your class, spec and level and 0 the worst. An empty slot counts 0.",
+    long: "Item score = Σ stat × the spec's weight, plus weapon DPS × its weight, times an armor-type factor on armor slots (the addon's formula). Items in the addon's list use its own score, which also prices procs. Random-enchantment items use the roll the armory shows. Rings and trinkets are worn in pairs, so the second best already reads 100. A two-hander is compared with the best one-hand + off-hand pair, as one weapon set. Items the addon does not list are scored from their Wowhead tooltip (marked est.).",
+  },
+  gqAh: {
+    term: 'Upgrades on the auction house',
+    short:
+      'Pieces from the lists that beat what you wear and are listed on the picked auction house now, ranked by gain per gold.',
+    long: 'Gain is in points of your spec (see Gear score). Price is the cheapest listing. For random-enchantment items any roll counts as the same item on the auction house, so check the suffix before you buy. Only items you can wear at the chosen level are shown.',
+  },
 }
 
 /** What each plan type is, its strengths and known flaws ("About this plan"). Texts may contain <b> markup. */

@@ -23,8 +23,10 @@ export type Tab =
   | 'partyCrafters'
   | 'partyEnchants'
   | 'partyMats'
+  | 'gear'
 export const TABS: { id: Tab; label: string }[] = [
-  { id: 'enchants', label: 'Character' },
+  { id: 'enchants', label: 'Enchants' },
+  { id: 'gear', label: 'Gear' },
   { id: 'estimator', label: 'Estimator' },
   { id: 'legacy', label: 'Legacy points' },
   { id: 'alchemy', label: 'Potions' },
@@ -45,7 +47,7 @@ export const HUBS: { id: Hub; label: string; blurb: string; tools: Tab[] }[] = [
     id: 'character',
     label: 'Character',
     blurb: 'Your armory character: gear, enchant upgrades and stats',
-    tools: ['enchants'],
+    tools: ['enchants', 'gear'],
   },
   {
     id: 'party',

@@ -6,6 +6,7 @@ import './styles/app.css'
 import './styles/theme.css'
 import './styles/shell.css'
 import './styles/party.css'
+import './styles/gear.css'
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>

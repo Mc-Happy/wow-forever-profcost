@@ -1,0 +1,165 @@
+/* Gear pill: GearQuest index badges, the score sheet, slot and auction house tables. */
+.gq-idx {
+  display: inline-block;
+  min-width: 2.1em;
+  padding: 0 0.35em;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid currentColor;
+}
+.gq-legend {
+  color: #ff9a3d;
+}
+.gq-great {
+  color: #b77cff;
+}
+.gq-fair {
+  color: #5aa9ff;
+}
+.gq-low {
+  color: var(--good);
+}
+.gq-idx.gq-low {
+  color: #9fb3c2;
+}
+.gq-pd {
+  display: block;
+  margin-top: 2px;
+}
+
+/* score sheet (parchment) */
+.gq-sheet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 32px;
+}
+.gq-score {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.gq-big {
+  font-size: 3rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #3b2a12;
+}
+.gq-big small {
+  font-size: 1rem;
+  font-weight: 600;
+  opacity: 0.6;
+  margin-left: 2px;
+}
+.gq-word {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+}
+.gq-word b {
+  font-size: 1.15rem;
+}
+.gq-bar {
+  position: relative;
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(60, 40, 15, 0.18);
+  overflow: hidden;
+}
+.gq-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #2e8474, #5fd68a 50%, #b77cff 75%, #ff9a3d);
+  background-size: 400px 100%;
+}
+.gq-sheet .facts {
+  flex: 1 1 420px;
+  margin: 0;
+}
+
+.gq-center-num {
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--ivory);
+}
+
+/* tables */
+.gq-slots,
+.gq-ah {
+  width: 100%;
+}
+.gq-slots td,
+.gq-ah td {
+  vertical-align: top;
+}
+.gain {
+  color: var(--good);
+  font-variant-numeric: tabular-nums;
+}
+.gq-src-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  background: rgba(95, 208, 224, 0.12);
+  color: var(--glow);
+}
+.gq-src-tag.src-vendor {
+  background: rgba(255, 209, 0, 0.12);
+  color: var(--gold);
+}
+.gq-src-tag.src-quest_reward {
+  background: rgba(95, 214, 138, 0.12);
+  color: var(--good);
+}
+.gq-src-tag.src-boss_drop,
+.gq-src-tag.src-raid_trash,
+.gq-src-tag.src-rare_npc {
+  background: rgba(255, 122, 122, 0.12);
+  color: var(--bad);
+}
+.gq-src-tag.src-profession {
+  background: rgba(198, 175, 141, 0.16);
+  color: var(--sand);
+}
+.gq-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.gq-list li {
+  display: grid;
+  grid-template-columns: 2.6em 2.6em 1fr auto;
+  gap: 8px;
+  align-items: start;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.gq-list li.worn {
+  background: rgba(95, 208, 224, 0.08);
+  outline: 1px solid rgba(95, 208, 224, 0.25);
+}
+.gq-rank {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.gq-credit {
+  margin: 14px 4px 4px;
+}
+
+/* party roster */
+.mc-gear {
+  margin: 6px 0 0;
+}
+.mc-gear .linkish {
+  padding: 0;
+}
