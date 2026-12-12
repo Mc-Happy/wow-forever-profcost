@@ -44,11 +44,14 @@
   gap: 16px;
 }
 .gq-big {
-  font-size: 3rem;
+  font-size: 3.4rem;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  color: #3b2a12;
+  color: #fff6e0;
+  text-shadow:
+    0 0 18px rgba(255, 209, 0, 0.35),
+    0 2px 0 rgba(0, 0, 0, 0.35);
 }
 .gq-big small {
   font-size: 1rem;
@@ -70,7 +73,7 @@
   display: block;
   height: 8px;
   border-radius: 4px;
-  background: rgba(60, 40, 15, 0.18);
+  background: rgba(239, 227, 200, 0.16);
   overflow: hidden;
 }
 .gq-bar i {
@@ -162,4 +165,182 @@
 }
 .mc-gear .linkish {
   padding: 0;
+}
+
+.gq-word b.gq-low {
+  color: #f6eedc;
+}
+
+/* weakest slots (sheet) */
+.gq-weak-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gq-weak-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.gq-weak {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 200px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 8px;
+  background: rgba(4, 18, 28, 0.38);
+  border: 1px solid rgba(239, 227, 200, 0.14);
+}
+.gq-weak-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 5px;
+  border: 2px solid currentColor;
+  background: rgba(3, 16, 26, 0.7);
+  overflow: hidden;
+}
+.gq-weak-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.gq-weak-icon.empty {
+  border-style: dashed;
+  border-color: rgba(239, 227, 200, 0.3);
+}
+.gq-weak-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.gq-weak-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+.gq-weak-sub {
+  font-size: 0.78rem;
+  color: rgba(239, 227, 200, 0.75);
+}
+
+/* options slider */
+.gq-slider input[type='range'] {
+  width: 120px;
+  vertical-align: middle;
+  accent-color: var(--glow);
+}
+.gq-slider-val {
+  display: inline-block;
+  min-width: 1.6em;
+  text-align: center;
+  color: var(--glow);
+}
+
+/* slot table: expandable rows tied to their details */
+.gq-table-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6px 0 6px;
+}
+.gq-row {
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.gq-row:hover {
+  background: rgba(95, 208, 224, 0.05);
+}
+.gq-chev {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(95, 208, 224, 0.35);
+  background: transparent;
+  color: var(--glow);
+  font-size: 11px;
+  line-height: 1;
+  transition:
+    transform 0.2s,
+    background 0.2s;
+}
+.gq-open .gq-chev {
+  transform: rotate(90deg);
+  background: rgba(95, 208, 224, 0.18);
+}
+.gq-slots tr.gq-open > td {
+  background: linear-gradient(180deg, rgba(95, 208, 224, 0.1), rgba(95, 208, 224, 0.06));
+  border-bottom-color: transparent;
+}
+.gq-slots tr.gq-open > td:first-child {
+  box-shadow: inset 3px 0 0 var(--glow);
+}
+.gq-slots tr.gq-detail-row > td {
+  padding: 0 10px 14px 10px;
+  background: rgba(95, 208, 224, 0.06);
+  box-shadow: inset 3px 0 0 var(--glow);
+}
+.gq-detail {
+  position: relative;
+  margin-left: 22px;
+  padding: 10px 14px 8px;
+  border-radius: 10px;
+  background: rgba(4, 18, 28, 0.55);
+  border: 1px solid rgba(95, 208, 224, 0.28);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+  animation: gq-drop 0.18s ease-out;
+}
+/* notch pointing at the row it belongs to */
+.gq-detail::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 18px;
+  width: 12px;
+  height: 12px;
+  background: rgba(4, 18, 28, 0.95);
+  border-left: 1px solid rgba(95, 208, 224, 0.28);
+  border-top: 1px solid rgba(95, 208, 224, 0.28);
+  transform: rotate(45deg);
+}
+@keyframes gq-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gq-detail,
+  .gq-chev {
+    animation: none;
+    transition: none;
+  }
+}
+.gq-detail-head {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.gq-detail-more {
+  margin: 6px 0 0;
+}
+.gq-wearing {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(95, 208, 224, 0.16);
+  color: var(--glow);
 }

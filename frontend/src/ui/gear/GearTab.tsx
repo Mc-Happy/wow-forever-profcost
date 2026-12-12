@@ -32,10 +32,13 @@ import { PaperDoll } from '../character/PaperDoll'
 import { Money } from '../format'
 import { NumberInput } from '../NumberInput'
 import { ItemLink } from '../primitives'
+import { LARGE_ICON } from '../character/classes'
+import { ls } from '../../state/storage'
 import { useHouseReload } from '../useHouseReload'
 import { useSortable } from '../useSortable'
 import { WatchStar } from '../watch/WatchStar'
 
+const SHOWN_KEY = 'profcost.gqShown'
 const slotName = (s: string) => GQ_SLOT_LABEL[s] ?? s
 const pts = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1))
 const tier = (i: number) => (i >= 76 ? 'legend' : i >= 51 ? 'great' : i >= 26 ? 'fair' : 'low')
@@ -87,7 +90,56 @@ function Status({ gq, char }: { gq: CharGq; char: Character }) {
   )
 }
 
-function ScoreSheet({ gq, char }: { gq: CharGq; char: Character }) {
+const QUALITY: Record<string, number> = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5 }
+
+/** One weak slot: the worn item's icon, name, slot, index and what would lift it (hover ⓘ). */
+function WeakSlot({ r, up, cat }: { r: BarRow; up: SlotUpgrades | undefined; cat: ItemsLike }) {
+  const g = r.gear
+  const icon = g ? store.infos.get(g.id)?.icon : null
+  const best = up?.rows.find((u) => u.delta > 0.005 && !up.worn.some((w) => w.gear.id === u.pick.id))
+  const info = [
+    g ? `${g.name}: index ${r.index}/100` : `${slotName(r.gqSlot)} is empty (counts 0)`,
+    r.worn?.rank ? `rank #${r.worn.rank} for your level` : g ? 'not in the list for your level' : null,
+    r.worn && g ? `${pts(r.worn.score)} pts` : null,
+    r.worn?.source === 'tooltip' ? 'scored from Wowhead (estimate)' : null,
+    best
+      ? `best upgrade: ${cat.items[best.pick.id]?.name ?? '#' + best.pick.id} +${pts(best.delta)} (${SOURCE_LABEL[best.fact?.sourceType ?? ''] ?? 'unknown source'}${best.fact?.zone ? `, ${best.fact.zone}` : ''})`
+      : 'nothing better in the list',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <li className="gq-weak">
+      {g ? (
+        <a
+          className={`gq-weak-icon q${QUALITY[g.quality] ?? 1}`}
+          href={`https://www.wowhead.com/forever/item=${g.id}`}
+          data-item={g.id}
+          data-wh-iconize-link="false"
+          target="_blank"
+          rel="noopener"
+          aria-label={g.name}
+        >
+          {icon ? <img src={LARGE_ICON(icon)} alt="" width={40} height={40} loading="lazy" /> : null}
+        </a>
+      ) : (
+        <span className="gq-weak-icon empty" aria-hidden="true" />
+      )}
+      <span className="gq-weak-text">
+        <span className={`gq-weak-name${g ? ` q${QUALITY[g.quality] ?? 1}` : ' muted'}`}>{g ? g.name : 'Empty'}</span>
+        <span className="gq-weak-sub">
+          {slotName(r.gqSlot)}{' '}
+          <span className="info" tabIndex={0} data-tip-text={info}>
+            ⓘ
+          </span>
+        </span>
+      </span>
+      <IndexBadge index={r.index} />
+    </li>
+  )
+}
+
+function ScoreSheet({ gq, char, slots, cat }: { gq: CharGq; char: Character; slots: SlotUpgrades[]; cat: ItemsLike }) {
   const s = gq.score!
   const n = Math.round(s.score)
   const top = s.rows.filter((r) => r.index >= 100).length
@@ -100,7 +152,7 @@ function ScoreSheet({ gq, char }: { gq: CharGq; char: Character }) {
           <small>/100</small>
         </div>
         <div className="gq-word">
-          <b>{gearScoreWord(n)}</b>
+          <b className={`gq-${tier(n)}`}>{gearScoreWord(n)}</b>
           <span className="muted small">
             {char.name} · {s.spec.label} · level {char.level}
           </span>
@@ -109,14 +161,18 @@ function ScoreSheet({ gq, char }: { gq: CharGq; char: Character }) {
           </span>
         </div>
       </div>
+      <div className="gq-weak-box">
+        <span className="kicker">Weakest slots</span>
+        <ul className="gq-weak-list">
+          {weakest.map((r) => (
+            <WeakSlot key={r.slot} r={r} up={slots.find((u) => u.gqSlot === r.gqSlot)} cat={cat} />
+          ))}
+        </ul>
+      </div>
       <Facts
         items={[
           { label: 'Slots scored', value: s.rows.length, tip: 'gqScore' },
           { label: 'At the top (100)', value: top },
-          {
-            label: 'Weakest',
-            value: weakest.map((r) => `${slotName(r.gqSlot)} ${r.index}`).join(' · '),
-          },
           s.estimated
             ? {
                 label: 'Estimated',
@@ -176,70 +232,193 @@ function UpgradeLine({ u, cat }: { u: Upgrade; cat: ItemsLike }) {
   )
 }
 
+type SortCol = 'slot' | 'index' | 'points' | 'gain'
+
+/** Gain of the best upgrade not already worn (null: best in slot). */
+const bestUp = (s: SlotUpgrades) =>
+  s.rows.find((u) => u.delta > 0.005 && !s.worn.some((w) => w.gear.id === u.pick.id)) ?? null
+
+function SlotDetail({ s, cat, shown }: { s: SlotUpgrades; cat: ItemsLike; shown: number }) {
+  const list = s.rows.slice(0, shown)
+  return (
+    <div className="gq-detail">
+      <div className="gq-detail-head">
+        <b>{slotName(s.gqSlot)}</b>
+        <span className="muted small">
+          {' '}
+          · top {list.length} of {s.rows.length} for this level · gain over{' '}
+          {s.worn.length ? `what you wear (${pts(s.baseline)} pts)` : 'an empty slot'}
+        </span>
+      </div>
+      <ol className="gq-list">
+        {list.map((u) => {
+          const worn = s.worn.some((w) => w.gear.id === u.pick.id)
+          return (
+            <li key={`${u.pick.id}-${u.pick.suffix ?? ''}-${u.pick.rank}`} className={worn ? 'worn' : ''}>
+              <span className="gq-rank">#{u.pick.rank}</span>
+              <IndexBadge index={u.index} />
+              <div>
+                <ItemLink cat={cat} id={u.pick.id} />
+                {u.pick.suffix ? (
+                  <span
+                    className="small muted"
+                    data-tip-text={`Best roll scored (${u.pick.suffixRange ?? ''}); ${u.pick.suffixChance ?? '?'}% chance to get this suffix`}
+                  >
+                    {' '}
+                    {u.pick.suffix} ({u.pick.suffixChance ?? '?'}%)
+                  </span>
+                ) : null}
+                {worn ? <b className="gq-wearing small">wearing</b> : null}
+                {u.pick.guidePlace ? <span className="small muted"> · Wowhead guide #{u.pick.guidePlace}</span> : null}
+                {u.partner ? (
+                  <span className="small muted">
+                    {' '}
+                    · with <ItemLink cat={cat} id={u.partner.id} />
+                  </span>
+                ) : null}
+                <div className="small">
+                  <Source f={u.fact} />
+                  {u.fact?.reqLevel ? <span className="muted"> · req. {u.fact.reqLevel}</span> : null}
+                  {u.fact?.instructions ? <span className="muted"> · {u.fact.instructions}</span> : null}
+                </div>
+              </div>
+              <span className={u.delta > 0.005 ? 'gain' : 'muted'}>
+                {u.delta > 0.005 ? '+' : ''}
+                {pts(u.delta)}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+      {s.rows.length > shown ? (
+        <p className="small muted gq-detail-more">
+          {s.rows.length - shown} more in the list · raise “Options per slot” above to see them
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 function SlotTable({
   slots,
   rows,
   cat,
   level,
-  open,
-  setOpen,
+  shown,
 }: {
   slots: SlotUpgrades[]
   /** the gear score rows (worn index per slot) */
   rows: BarRow[]
   cat: ItemsLike
   level: number
-  open: string | null
-  setOpen: (s: string | null) => void
+  /** options listed when a slot is expanded */
+  shown: number
 }) {
-  const root = useRef<HTMLDivElement>(null)
-  useSortable(root, [slots])
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const toggle = (slot: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(slot)) next.delete(slot)
+      else next.add(slot)
+      return next
+    })
+  // biggest gain first; a header click re-sorts (sorted here, not in the DOM, so expanded rows stay attached)
+  const [sort, setSort] = useState<{ col: SortCol; dir: 1 | -1 }>({ col: 'gain', dir: -1 })
+  const sorted = useMemo(() => {
+    const key = (s: SlotUpgrades): number | string => {
+      if (sort.col === 'slot') return slotName(s.gqSlot)
+      if (sort.col === 'index') return Math.min(101, ...rows.filter((r) => r.gqSlot === s.gqSlot).map((r) => r.index))
+      if (sort.col === 'points') return s.baseline
+      return bestUp(s)?.delta ?? 0
+    }
+    return [...slots].sort((a, b) => {
+      const x = key(a)
+      const y = key(b)
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.dir
+    })
+  }, [slots, rows, sort])
+  const th = (col: SortCol, label: string) => (
+    <th
+      className="sortable"
+      tabIndex={0}
+      data-dir={sort.col === col ? (sort.dir < 0 ? 'desc' : 'asc') : undefined}
+      aria-sort={sort.col === col ? (sort.dir < 0 ? 'descending' : 'ascending') : 'none'}
+      onClick={() => setSort({ col, dir: sort.col === col ? (-sort.dir as 1 | -1) : col === 'slot' ? 1 : -1 })}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') setSort({ col, dir: sort.col === col ? (-sort.dir as 1 | -1) : -1 })
+      }}
+    >
+      {label}
+    </th>
+  )
+  const allOpen = open.size === slots.length
   return (
-    <div ref={root} key={`${level}-${slots.length}`}>
-      <table className="gq-slots">
+    <div key={level}>
+      <div className="gq-table-tools">
+        <button
+          type="button"
+          className="fchip-btn"
+          onClick={() => setOpen(allOpen ? new Set() : new Set(slots.map((s) => s.gqSlot)))}
+        >
+          {allOpen ? 'Collapse all' : 'Expand all'}
+        </button>
+      </div>
+      <table className="gq-slots nosort">
         <thead>
           <tr>
-            <th>Slot</th>
+            {th('slot', 'Slot')}
             <th>Wearing</th>
-            <th>Index</th>
-            <th>Points</th>
+            {th('index', 'Index')}
+            {th('points', 'Points')}
             <th>Best upgrade</th>
-            <th>Gain</th>
-            <th />
+            {th('gain', 'Gain')}
           </tr>
         </thead>
         <tbody>
-          {slots.map((s) => {
-            const ups = s.rows.filter((u) => u.delta > 0.005 && !s.worn.some((w) => w.gear.id === u.pick.id))
-            const best = ups[0]
-            const wornIdx = s.worn.map((w) => s.rows.find((u) => u.pick.id === w.gear.id)?.index)
-            const isOpen = open === s.gqSlot
+          {sorted.map((s) => {
+            const best = bestUp(s)
+            const isOpen = open.has(s.gqSlot)
             const idx = rows.filter((r) => r.gqSlot === s.gqSlot).map((r) => r.index)
             const twoHand =
               s.gqSlot === 'SecondaryHand' && !s.worn.length && rows.some((r) => r.slot === 'OFF_HAND' && r.loadout)
             return [
-              <tr key={s.gqSlot}>
-                <td>{slotName(s.gqSlot)}</td>
+              <tr
+                key={s.gqSlot}
+                className={`gq-row${isOpen ? ' gq-open' : ''}`}
+                onClick={(e) => {
+                  if (!(e.target as Element).closest('a, button, .info')) toggle(s.gqSlot)
+                }}
+              >
+                <td>
+                  <button
+                    type="button"
+                    className="gq-chev"
+                    aria-expanded={isOpen}
+                    aria-label={`${isOpen ? 'Hide' : 'Show'} the ${slotName(s.gqSlot)} list`}
+                    onClick={() => toggle(s.gqSlot)}
+                  >
+                    ▸
+                  </button>{' '}
+                  {slotName(s.gqSlot)}
+                </td>
                 <td>
                   {s.worn.length ? (
-                    s.worn.map((w, i) => (
-                      <div key={w.gear.slot}>
-                        <a
-                          href={`https://www.wowhead.com/forever/item=${w.gear.id}`}
-                          data-item={w.gear.id}
-                          target="_blank"
-                          rel="noopener"
-                        >
-                          {w.gear.name}
-                        </a>
-                        {wornIdx[i] != null ? (
-                          <span className="small muted">
-                            {' '}
-                            rank #{s.rows.find((u) => u.pick.id === w.gear.id)!.pick.rank}
-                          </span>
-                        ) : null}
-                      </div>
-                    ))
+                    s.worn.map((w) => {
+                      const at = s.rows.find((u) => u.pick.id === w.gear.id)
+                      return (
+                        <div key={w.gear.slot}>
+                          <a
+                            href={`https://www.wowhead.com/forever/item=${w.gear.id}`}
+                            data-item={w.gear.id}
+                            target="_blank"
+                            rel="noopener"
+                          >
+                            {w.gear.name}
+                          </a>
+                          {at ? <span className="small muted"> rank #{at.pick.rank}</span> : null}
+                        </div>
+                      )
+                    })
                   ) : (
                     <span className="muted">{twoHand ? 'two-hander in the main hand' : 'empty'}</span>
                   )}
@@ -264,56 +443,11 @@ function SlotTable({
                   )}
                 </td>
                 <td data-v={best?.delta ?? 0}>{best ? <b className="gain">+{pts(best.delta)}</b> : '–'}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="fchip-btn"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpen(isOpen ? null : s.gqSlot)}
-                  >
-                    {isOpen ? 'Hide list' : `List (${s.rows.length})`}
-                  </button>
-                </td>
               </tr>,
               isOpen ? (
-                <tr key={`${s.gqSlot}-list`} className="legacy-detail-row">
-                  <td colSpan={7}>
-                    <ol className="gq-list">
-                      {s.rows.slice(0, 15).map((u) => {
-                        const worn = s.worn.some((w) => w.gear.id === u.pick.id)
-                        return (
-                          <li key={`${u.pick.id}-${u.pick.suffix ?? ''}-${u.pick.rank}`} className={worn ? 'worn' : ''}>
-                            <span className="gq-rank">#{u.pick.rank}</span>
-                            <IndexBadge index={u.index} />
-                            <div>
-                              <ItemLink cat={cat} id={u.pick.id} />
-                              {u.pick.suffix ? (
-                                <span
-                                  className="small muted"
-                                  data-tip-text={`Best roll scored (${u.pick.suffixRange ?? ''}); ${u.pick.suffixChance ?? '?'}% chance to get this suffix`}
-                                >
-                                  {' '}
-                                  {u.pick.suffix} ({u.pick.suffixChance ?? '?'}%)
-                                </span>
-                              ) : null}
-                              {worn ? <b className="small"> · wearing</b> : null}
-                              {u.pick.guidePlace ? (
-                                <span className="small muted"> · Wowhead guide #{u.pick.guidePlace}</span>
-                              ) : null}
-                              <div className="small">
-                                <Source f={u.fact} />
-                                {u.fact?.reqLevel ? <span className="muted"> · req. {u.fact.reqLevel}</span> : null}
-                                {u.fact?.instructions ? <span className="muted"> · {u.fact.instructions}</span> : null}
-                              </div>
-                            </div>
-                            <span className={u.delta > 0.005 ? 'gain' : 'muted'}>
-                              {u.delta > 0.005 ? '+' : ''}
-                              {pts(u.delta)}
-                            </span>
-                          </li>
-                        )
-                      })}
-                    </ol>
+                <tr key={`${s.gqSlot}-list`} className="legacy-detail-row gq-detail-row">
+                  <td colSpan={6}>
+                    <SlotDetail s={s} cat={cat} shown={shown} />
                   </td>
                 </tr>
               ) : null,
@@ -416,7 +550,7 @@ export function GearTab() {
   const gq = useCharGq(char)
   const { latest, setLatest, setSpec } = useGq()
   const [lvlOffset, setLvlOffset] = useState(0)
-  const [open, setOpen] = useState<string | null>(null)
+  const [shown, setShown] = useState(() => Math.min(15, Math.max(1, Number(ls.get(SHOWN_KEY)) || 5)))
   useHouseReload(() => loadPrices(source()), true)
 
   const level = char ? Math.min(60, char.level + lvlOffset) : 0
@@ -483,6 +617,23 @@ export function GearTab() {
                 onChange={(e) => setLvlOffset(Math.max(0, Number(e.target.value) - char.level))}
               />
             </label>
+            <label className="gq-slider" data-tip-text="How many options an expanded slot lists (the best first)">
+              Options per slot{' '}
+              <input
+                type="range"
+                min={1}
+                max={15}
+                step={1}
+                value={shown}
+                aria-label="Options listed per expanded slot"
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  setShown(v)
+                  ls.set(SHOWN_KEY, String(v))
+                }}
+              />
+              <b className="gq-slider-val">{shown}</b>
+            </label>
             <label data-tip-text="Pinned: the addon revision this page was checked against. Latest: the addon's newest data on GitHub (may change format).">
               Addon data{' '}
               <select value={latest ? 'latest' : 'pinned'} onChange={(e) => setLatest(e.target.value === 'latest')}>
@@ -500,7 +651,7 @@ export function GearTab() {
         </section>
       ) : (
         <>
-          <ScoreSheet gq={gq} char={char} />
+          <ScoreSheet gq={gq} char={char} slots={slots} cat={cat} />
           <section className="block">
             <h2>
               Upgrades by slot{' '}
@@ -509,7 +660,7 @@ export function GearTab() {
                 {level !== char.level ? ' (preview)' : ''}
               </span>
             </h2>
-            <SlotTable slots={slots} rows={gq.score.rows} cat={cat} level={level} open={open} setOpen={setOpen} />
+            <SlotTable slots={slots} rows={gq.score.rows} cat={cat} level={level} shown={shown} />
           </section>
           <section className="block">
             <h2>
