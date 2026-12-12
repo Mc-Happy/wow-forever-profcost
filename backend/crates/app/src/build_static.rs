@@ -310,7 +310,8 @@ pub fn csp_meta(html: &str) -> String {
         "style-src 'self' 'unsafe-inline' https://wow.zamimg.com".into(),
         "img-src 'self' data: https://wow.zamimg.com https://*.wowhead.com".into(),
         "font-src 'self' https://wow.zamimg.com".into(),
-        "connect-src 'self' https://nether.wowhead.com https://*.wowhead.com".into(),
+        // GearQuest Forever tables: the visitor's browser reads them from the addon's GitHub (never copied here)
+        "connect-src 'self' https://nether.wowhead.com https://*.wowhead.com https://raw.githubusercontent.com".into(),
         "object-src 'none'".into(),
         "base-uri 'none'".into(),
         "form-action 'none'".into(),
@@ -483,8 +484,37 @@ async fn write_house(app: &App, h: &House, s: &mut Site, items: &[i64]) -> anyho
     Ok(part)
 }
 
-/// Fail (and delete the site) if any file contains a secret value or the Blizzard access token.
+/// Byte patterns of GearQuest Forever's generated Lua tables (All Rights Reserved: the site must never carry them; the
+/// browser loads them from the addon's GitHub). Chosen to appear in the data rows, not in our own code.
+const GEARQUEST_MARKERS: [&str; 2] = ["sourceType=\"", "suffixRange=\""];
+
+/// Files under `out` that contain GearQuest table rows (relative paths).
+pub fn gearquest_files(out: &Path) -> anyhow::Result<Vec<String>> {
+    let mut bad = Vec::new();
+    let mut stack = vec![out.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir)?.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let data = std::fs::read(&p)?;
+                if GEARQUEST_MARKERS.iter().any(|n| data.windows(n.len()).any(|w| w == n.as_bytes())) {
+                    bad.push(p.strip_prefix(out).unwrap_or(&p).display().to_string());
+                }
+            }
+        }
+    }
+    Ok(bad)
+}
+
+/// Fail (and delete the site) if any file contains a secret value, the Blizzard access token or GearQuest data.
 pub async fn leak_guard(app: &App, out: &Path) -> anyhow::Result<()> {
+    let gq = gearquest_files(out)?;
+    if !gq.is_empty() {
+        let _ = std::fs::remove_dir_all(out);
+        anyhow::bail!("LEAK GUARD: GearQuest addon data found in {} file(s) (e.g. {}) - site deleted, not deploying", gq.len(), gq[0]);
+    }
     let mut needles: Vec<String> = app.cfg.secret_values();
     if let Some(b) = &app.bnet
         && let Some(t) = b.lock().await.token_value()
@@ -546,4 +576,30 @@ pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyh
     leak_guard(app, out).await?;
     tracing::info!("done in {:.0} s", clock::now() - start);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gearquest_rows_are_caught() {
+        let dir = std::env::temp_dir().join(format!("profcost-gq-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "<p>gear score</p>").unwrap();
+        std::fs::write(dir.join("assets/app.js"), "const re = /ItemFacts$/i; x.sourceType").unwrap();
+        assert!(gearquest_files(&dir).unwrap().is_empty());
+        std::fs::write(dir.join("assets/data.lua"), "[1]={name=\"X\",sourceType=\"vendor\"},").unwrap();
+        assert_eq!(gearquest_files(&dir).unwrap(), vec!["assets/data.lua".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn csp_allows_the_addon_repository() {
+        assert!(
+            csp_meta("<html></html>")
+                .contains("connect-src 'self' https://nether.wowhead.com https://*.wowhead.com https://raw.githubusercontent.com")
+        );
+    }
 }

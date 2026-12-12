@@ -22,6 +22,9 @@ site.tmp/
 .claude/
 # golden fixtures hold third-party data (Wowhead / Undermine / Blizzard) - local only
 fixtures/data/
+# GearQuest Forever addon tables (All Rights Reserved): browsers load them from the addon's GitHub, never commit them
+*.generated.lua
+.playwright-mcp/
 # Rust / Node build output
 backend/target/
 frontend/node_modules/

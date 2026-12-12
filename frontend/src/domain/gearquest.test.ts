@@ -1,0 +1,322 @@
+// GearQuest scoring on synthetic tables shaped like the addon's generated files (made-up ids, names and numbers).
+import { describe, expect, it } from 'vitest'
+import type { Character, Gear } from './character'
+import {
+  ahUpgrades,
+  armoryStats,
+  band,
+  bestLoadout,
+  gearScore,
+  gearScoreWord,
+  GqFormatError,
+  gqIndex,
+  gqSpecFor,
+  itemScore,
+  readGqData,
+  slotUpgrades,
+  span,
+  statScore,
+  tooltipItemStats,
+  wornScore,
+  type Ctx,
+  type GqFiles,
+} from './gearquest'
+
+const CLASS_FILE = `local GQ = _G.Something
+GQ.Data = GQ.Data or {}
+-- made-up rows: {itemId, slot, minLevel, maxLevel, rank, spec, faction, score}
+GQ.Data.hunterItemFacts = {
+    [1001]={name="Test Vest",quality=2,ilvl=30,reqLevel=25,sourceType="vendor",instructions="Bought somewhere.",zone="Zone A",npc="Vendor A"},
+    [1002]={name="Test Robe",quality=1,ilvl=28,reqLevel=23,sourceType="quest_reward",instructions="From a quest.",questName="Quest A"},
+    [1003]={name="Test Mail",quality=3,ilvl=34,reqLevel=40,sourceType="boss_drop",instructions="Drops from a boss."},
+    [2001]={name="Ring A",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
+    [2002]={name="Ring B",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
+    [2003]={name="Ring C",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
+    [3001]={name="Big Axe",quality=3,ilvl=30,reqLevel=25,sourceType="boss_drop",instructions="Drops."},
+    [3002]={name="Small Sword",quality=2,ilvl=30,reqLevel=25,sourceType="vendor",instructions="Bought."},
+    [3003]={name="Small Dagger",quality=2,ilvl=30,reqLevel=25,sourceType="vendor",instructions="Bought."},
+}
+
+GQ.Data.hunterPicks = {
+    {1003,"Chest",30,40,1,"marksmanship","Alliance",20},
+    {1001,"Chest",30,40,2,"marksmanship","Alliance",14.5},
+    {1002,"Chest",30,40,3,"marksmanship","Alliance",4.5},
+    {1001,"Chest",30,40,1,"marksmanship","Horde",14.5},
+    {2001,"Finger",30,40,1,"marksmanship","Alliance",12},
+    {2002,"Finger",30,40,2,"marksmanship","Alliance",10},
+    {2003,"Finger",30,40,3,"marksmanship","Alliance",2,suffix="of Testing",suffixChance=5,suffixRange="+1-2 Agility"},
+    {3001,"MainHand",30,40,1,"marksmanship","Alliance",24,hand="two",route="twohand"},
+    {3002,"MainHand",30,40,2,"marksmanship","Alliance",6,hand="main",route="twohand"},
+    {3002,"SecondaryHand",30,40,1,"marksmanship","Alliance",8,hand="one",route="twohand"},
+    {3003,"SecondaryHand",30,40,2,"marksmanship","Alliance",7,hand="one",route="twohand"},
+    {1001,"Chest",41,50,1,"marksmanship","Alliance",14.5},
+}
+`
+const ITEM_STATS = `local _, GQ = ...
+GQ.Data = GQ.Data or {}
+GQ.Data.itemStats = {
+    [1001]={agi=14,armor=100,kind="Leather",ilvl=30},
+    [1004]={agi=5,armor=50,kind="Leather",ilvl=30},
+    [2001]={agi=5,ap=15,sta=5,ilvl=30},
+    [3002]={dps=10,spd=2,ilvl=30},
+    [2004]={ilvl=30},
+}
+GQ.Data.itemRolls = {
+    [1004]={{n="of the Falcon",c=10,r="+5 Agility, +5 Intellect",agi=5,int=5}},
+}
+`
+const SCORING = `local _, GQ = ...
+GQ.ScoringWeights = {
+    HUNTER = {
+        marksmanship = {
+            label = "Marksmanship",
+            dpsWeight = 0.05,
+            dpsWeightRanged = 14,
+            weights = { agi = 1, ap = 0.38, sta = 0.1, armor = 0.005, hit = 11.75, crit = 11.9, int = 0.4, resist = 0.02 },
+        },
+        levelling_1_9 = { label = "Levels 1-9", dpsWeight = 6, weights = { agi = 1 } },
+    },
+}
+`
+const STAT_WEIGHTS = `local _, GQ = ...
+GQ.StatWeightsArmorClass = GQ.StatWeightsArmorClass or {}
+GQ.StatWeightsArmorClass.HUNTER = {
+    default = { Mail = 1, Leather = 0.95, Cloth = 0.85 },
+}
+`
+const files = (over: Record<string, string> = {}): GqFiles =>
+  new Map(
+    Object.entries({
+      'Data.Hunter.generated.lua': CLASS_FILE,
+      'Data.ItemStats.generated.lua': ITEM_STATS,
+      'ScoringWeights.generated.lua': SCORING,
+      'StatWeights.generated.lua': STAT_WEIGHTS,
+      ...over,
+    }),
+  )
+
+const gear = (slot: string, id: number, over: Partial<Gear> = {}): Gear => ({
+  slot,
+  slotName: slot,
+  id,
+  name: `#${id}`,
+  quality: 'UNCOMMON',
+  inv: '',
+  sub: '',
+  itemClass: 'Armor',
+  stats: [],
+  enchant: null,
+  temp: null,
+  ...over,
+})
+const char = (g: Gear[], over: Partial<Character> = {}): Character => ({
+  slug: 'a-b',
+  name: 'A',
+  surname: 'B',
+  level: 35,
+  classId: 3,
+  className: 'Hunter',
+  race: 'Night Elf',
+  faction: 'A',
+  guild: null,
+  specs: [{ name: 'Marksmanship', points: 20 }],
+  spec: 'Marksmanship',
+  stats: {},
+  gear: g,
+  professions: [],
+  avatarUrl: null,
+  renderUrl: null,
+  fetchedAt: 0,
+  ...over,
+})
+
+const d = readGqData('Hunter', files(), 'test')
+const ctx = (c: Character): Ctx => ({ d, spec: gqSpecFor(c, d), faction: 'Alliance', level: c.level })
+
+describe('reading the tables', () => {
+  it('reads picks, facts, item stats and spec weights', () => {
+    expect(d.cls).toBe('HUNTER')
+    expect(d.picks).toHaveLength(12)
+    expect(d.picks[6]).toMatchObject({ id: 2003, suffix: 'of Testing', suffixChance: 5 })
+    expect(d.facts.get(1001)).toMatchObject({ name: 'Test Vest', sourceType: 'vendor', zone: 'Zone A' })
+    expect(d.itemStats.get(1001)).toEqual({ stats: { agi: 14, armor: 100 }, dps: 0, spd: 0, ilvl: 30, kind: 'Leather' })
+    expect(d.rolls.has(1004)).toBe(true)
+    const mm = d.specs.get('marksmanship')!
+    expect(mm).toMatchObject({ dpsWeight: 0.05, dpsWeightRanged: 14, armorClass: { Leather: 0.95 } })
+  })
+
+  it('rejects files whose format changed', () => {
+    expect(() => readGqData('Hunter', files({ 'Data.Hunter.generated.lua': 'GQ.Data.x = {}' }), 't')).toThrow(
+      GqFormatError,
+    )
+    const reshaped = CLASS_FILE.replace(/"marksmanship","Alliance",/g, '"marksmanship",')
+    expect(() => readGqData('Hunter', files({ 'Data.Hunter.generated.lua': reshaped }), 't')).toThrow(/unknown shape/)
+    expect(() => readGqData('Hunter', files({ 'ScoringWeights.generated.lua': 'GQ.Other = {}' }), 't')).toThrow(
+      /ScoringWeights not found/,
+    )
+    const noClass = new Map(files())
+    noClass.delete('Data.Hunter.generated.lua')
+    expect(() => readGqData('Hunter', noClass, 't')).toThrow(/not loaded/)
+  })
+})
+
+describe('scoring', () => {
+  const mm = d.specs.get('marksmanship')!
+  it("follows the addon's formula", () => {
+    // (14 agi + 100 armor × 0.005) × 0.95 leather
+    expect(itemScore(d.itemStats.get(1001)!, 'Chest', mm)).toBeCloseTo(13.775)
+    // armor class only applies to armor slots; weapon dps by the hand's weight
+    expect(itemScore({ stats: { agi: 1 }, dps: 10, spd: 2, ilvl: 0, kind: 'Cloth' }, 'Back', mm)).toBeCloseTo(1.5)
+    expect(itemScore({ stats: {}, dps: 10, spd: 2, ilvl: 0, kind: null }, 'Ranged', mm)).toBeCloseTo(140)
+    // spell crit folds into crit
+    expect(statScore({ spellCrit: 1 }, mm)).toBeCloseTo(11.9)
+  })
+
+  it('reads Wowhead tooltips', () => {
+    const t = tooltipItemStats(
+      'Gloves\nItem Level 42\nHands\nLeather\n86 Armor\n+7 Agility\n+5 Nature Resistance\nEquip: Improves your chance to get a critical strike by 1.0%.\nEquip: + 10 Attack Power.\nEquip: Restores 3 mana per 5 sec.',
+    )
+    expect(t).toEqual({
+      stats: { armor: 86, agi: 7, resist: 5, crit: 1, ap: 10, mp5: 3 },
+      dps: 0,
+      spd: 0,
+      ilvl: 42,
+      kind: 'Leather',
+    })
+    const w = tooltipItemStats('Bow\nRanged Bow\n47 - 88 Damage Speed 2.70\n(25.0 damage per second)')
+    expect(w).toMatchObject({ dps: 25, spd: 2.7 })
+  })
+
+  it('scores worn items: list score, item stats with the worn roll, tooltip, nothing', () => {
+    const c = ctx(char([]))
+    expect(wornScore(c, gear('CHEST', 1001), new Map())).toEqual({ score: 14.5, source: 'list', rank: 2 })
+    // random enchantment: the armory's primaries (base 5 agi + the roll) replace the base primaries
+    const rolled = wornScore(c, gear('CHEST', 1004, { stats: ['+10 Agility', '+5 Intellect'] }), new Map())
+    expect(rolled.source).toBe('stats')
+    expect(rolled.score).toBeCloseTo((10 + 50 * 0.005 + 5 * 0.4) * 0.95)
+    // a suffix without a roll table: the armory fills what the base row lacks (caster rolls included)
+    const owl = wornScore(c, gear('FINGER_1', 2004, { stats: ['+5 Intellect', '+11 Spell Damage'] }), new Map())
+    expect(owl.score).toBeCloseTo(5 * 0.4)
+    const tip = wornScore(c, gear('CHEST', 9999), new Map([[9999, 'X\nLeather\n+10 Agility']]))
+    expect(tip).toEqual({ score: 9.5, source: 'tooltip', rank: null })
+    expect(wornScore(c, gear('CHEST', 9998), new Map()).source).toBe('none')
+  })
+})
+
+describe('armory stats', () => {
+  it('reads rolled stats, not hit or crit', () => {
+    expect(
+      armoryStats([
+        '+11 Spell Damage',
+        '+33 Spell Healing',
+        '+8 Spell Power',
+        '+4 Frost Spell Damage',
+        '+7 Agility',
+        '+2 Mana Regeneration per 5 sec',
+        '+9 Nature Resistance',
+        '+10 Hit',
+        '+14 Critical Strike',
+      ]),
+    ).toEqual({ damageDone: 19, heal: 41, spFrost: 4, agi: 7, mp5: 2, resist: 9 })
+  })
+})
+
+describe('lists and index', () => {
+  it('bands by level, spec and faction, rank first', () => {
+    const c = ctx(char([]))
+    expect(band(c, 'Chest').map((p) => p.id)).toEqual([1003, 1001, 1002])
+    expect(band(c, 'Chest', 45).map((p) => p.id)).toEqual([1001])
+    expect(band({ ...c, faction: 'Horde' }, 'Chest').map((p) => p.id)).toEqual([1001])
+  })
+
+  it('maps scores onto 0–100; a pair slot tops out at the second best', () => {
+    const c = ctx(char([]))
+    expect(span(band(c, 'Chest'), 'Chest')).toEqual({ min: 4.5, max: 20 })
+    expect(gqIndex(14.5, { min: 4.5, max: 20 })).toBe(65)
+    expect(gqIndex(30, { min: 4.5, max: 20 })).toBe(100)
+    expect(gqIndex(1, { min: 4.5, max: 20 })).toBe(0)
+    expect(gqIndex(5, { min: 5, max: 5 })).toBe(100)
+    expect(span(band(c, 'Finger'), 'Finger')).toEqual({ min: 2, max: 10 })
+  })
+
+  it('weapons: a two-hander against the best pair (hunters pair two one-handers)', () => {
+    const c = ctx(char([]))
+    expect(bestLoadout(c)).toBe(24) // 24 two-hander vs 8 + 7
+    expect(bestLoadout({ ...c, level: 15 })).toBe(0) // no list below 30 in the fixture
+  })
+})
+
+describe('gear score', () => {
+  it('averages the slot indices; empty slots count 0; a two-hander fills both hands', () => {
+    const c = char([
+      gear('CHEST', 1001),
+      gear('FINGER_1', 2001),
+      gear('FINGER_2', 2002),
+      gear('MAIN_HAND', 3001, { inv: 'TWOHWEAPON' }),
+    ])
+    const s = gearScore(ctx(c), c, new Map())
+    expect(s.rows.map((r) => [r.slot, r.index])).toEqual([
+      ['CHEST', 65],
+      ['FINGER_1', 100],
+      ['FINGER_2', 100],
+      ['MAIN_HAND', 100],
+      ['OFF_HAND', 100],
+    ])
+    expect(s.score).toBe(93)
+    expect(s.rows[4]).toMatchObject({ loadout: true, gear: { id: 3001 } })
+    expect(s.estimated).toBe(0)
+  })
+
+  it('counts an empty slot as 0 and words the score like the addon', () => {
+    const c = char([gear('CHEST', 1002)])
+    const s = gearScore(ctx(c), c, new Map())
+    expect(s.rows.find((r) => r.slot === 'FINGER_1')).toMatchObject({ gear: null, index: 0 })
+    expect(s.rows.find((r) => r.slot === 'CHEST')!.index).toBe(0)
+    expect(gearScoreWord(80)).toBe('Legend')
+    expect(gearScoreWord(51)).toBe('Great')
+    expect(gearScoreWord(26)).toBe('Fair')
+    expect(gearScoreWord(25)).toBe('Below average')
+  })
+})
+
+describe('upgrades', () => {
+  const c = char([gear('CHEST', 1002), gear('FINGER_1', 2002)])
+  const slots = slotUpgrades(ctx(c), c, new Map())
+
+  it("lists each slot's rows with the gain over what is worn", () => {
+    const chest = slots.find((s) => s.gqSlot === 'Chest')!
+    expect(chest.baseline).toBe(4.5)
+    expect(chest.rows.map((u) => [u.pick.id, u.delta])).toEqual([
+      [1003, 15.5],
+      [1001, 10],
+      [1002, 0],
+    ])
+    // one ring worn: the empty second ring is the one to fill
+    expect(slots.find((s) => s.gqSlot === 'Finger')!.baseline).toBe(0)
+  })
+
+  it('weapons with a two-hander worn: a one-hander comes with its best partner', () => {
+    const w = char([gear('MAIN_HAND', 3001, { inv: 'TWOHWEAPON' })])
+    const up = slotUpgrades(ctx(w), w, new Map())
+    const deltas = (slot: string) => up.find((s) => s.gqSlot === slot)!.rows.map((u) => [u.pick.id, u.delta])
+    // hunter: an off-hand pairs with the best other one-hander of the off-hand list
+    expect(deltas('SecondaryHand')).toEqual([
+      [3002, 8 + 7 - 24],
+      [3003, 7 + 8 - 24],
+    ])
+    expect(deltas('MainHand')).toEqual([
+      [3001, 0],
+      [3002, 6 + 7 - 24],
+    ])
+    expect(up.find((s) => s.gqSlot === 'SecondaryHand')!.rows[0].partner?.id).toBe(3003)
+  })
+
+  it('finds the ones on sale now, within the level', () => {
+    const prices = { '1003': { price: 50000, quantity: 1 }, '1001': { price: 20000, quantity: 3 } }
+    const ah = ahUpgrades(slots, prices, 35)
+    // 1003 needs level 40
+    expect(ah.map((u) => [u.pick.id, u.perGold])).toEqual([[1001, 5]])
+    expect(ahUpgrades(slots, prices, 40).map((u) => u.pick.id)).toEqual([1003, 1001])
+    expect(ahUpgrades(slots, null, 40)).toEqual([])
+  })
+})
