@@ -641,6 +641,8 @@ export interface Upgrade {
   index: number
   /** weapons replacing a two-hander: the best piece for the other hand, counted in `delta` */
   partner?: GqPick
+  /** how long it stays near the top from when it can be worn */
+  life: Staying
 }
 
 export interface SlotUpgrades {
@@ -650,6 +652,8 @@ export interface SlotUpgrades {
   baseline: number
   /** the list at the level, best first, with each row's gain */
   rows: Upgrade[]
+  /** the upgrade that stays near the top for the most levels (wearable within LONG_REACH levels) */
+  longTerm: Upgrade | null
 }
 
 /** Ranked lists per slot at `level`, each row with its gain over what is worn now. */
@@ -672,21 +676,20 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
     const baseline = !scores.length || (pairSlot && scores.length < 2) ? 0 : Math.min(...scores)
     const s = span(list, gqSlot)
     const weapons = gqSlot === 'MainHand' || gqSlot === 'SecondaryHand' ? weaponDeltas(at, char, tips) : null
-    out.push({
-      gqSlot,
-      worn,
-      baseline,
-      rows: list.map((p) => {
-        const w = weapons?.(p)
-        return {
-          pick: p,
-          fact: c.d.facts.get(p.id) ?? null,
-          delta: w ? w.delta : p.score - baseline,
-          index: gqIndex(p.score, s),
-          ...(w?.partner ? { partner: w.partner } : {}),
-        }
-      }),
-    })
+    const upgrade = (p: GqPick): Upgrade => {
+      const w = weapons?.(p)
+      const fact = c.d.facts.get(p.id) ?? null
+      return {
+        pick: p,
+        fact,
+        delta: w ? w.delta : p.score - baseline,
+        index: gqIndex(p.score, s),
+        ...(w?.partner ? { partner: w.partner } : {}),
+        life: staying(at, gqSlot, p, fact?.reqLevel ?? p.minLevel),
+      }
+    }
+    const rows = list.map(upgrade)
+    out.push({ gqSlot, worn, baseline, rows, longTerm: longTermPick(at, gqSlot, worn, upgrade) })
   }
   return out
 }
@@ -720,6 +723,131 @@ function weaponDeltas(
     const partner = p.slot === 'SecondaryHand' ? bestOther(hunterPair ? offs : mains, p.id) : bestOther(offs, p.id)
     return { delta: p.score + (partner?.score ?? 0) - worn, partner }
   }
+}
+
+// ---------------------------------------------------------------- staying power (long-term picks)
+
+/** Within this share of a level's best score an item counts as "near the top". */
+export const LONG_NEAR = 0.9
+/** Long-term candidates must be wearable within this many levels. */
+export const LONG_REACH = 5
+/** A long-term pick must stay near the top for at least this many levels. */
+export const LONG_MIN = 4
+/** Levels shown in a staying-power strip (the level itself and the next 15). */
+export const STRIP_LEVELS = 16
+
+export type StripCell = 'top' | 'near' | 'off' | 'locked'
+
+export interface Staying {
+  /** first level of its stretch near the top (it can be worn by then); starts within LONG_REACH levels */
+  from: number
+  /** last level of the run near the top (from − 1 when there is none) */
+  to: number
+  /** consecutive levels near the top from `from` */
+  levels: number
+  /** first run as the list's #1 inside that stretch, if any */
+  top: { from: number; to: number } | null
+  /** one cell per level from the level looked at */
+  strip: StripCell[]
+}
+
+interface SlotLevels {
+  /** level → best score */
+  best: number[]
+  /** level → key of the rank-1 row */
+  first: string[]
+  /** item key → levels it is in the list */
+  present: Map<string, Set<number>>
+}
+
+const pickKey = (p: GqPick) => `${p.id}|${p.suffix ?? ''}`
+const levelsCache = new WeakMap<GqData, Map<string, SlotLevels>>()
+
+/** Best score, rank-1 item and presence per level for a spec / faction / slot (built once per data set). */
+function slotLevels(c: Ctx, slot: string): SlotLevels {
+  let m = levelsCache.get(c.d)
+  if (!m) levelsCache.set(c.d, (m = new Map()))
+  const k = `${c.spec.id}|${c.faction}|${slot}`
+  let v = m.get(k)
+  if (!v) {
+    const best: number[] = []
+    const firstRank: number[] = []
+    const first: string[] = []
+    const present = new Map<string, Set<number>>()
+    for (const p of rowsOf(c.d, c.spec.id, c.faction, slot)) {
+      const key = pickKey(p)
+      let set = present.get(key)
+      if (!set) present.set(key, (set = new Set()))
+      for (let lv = Math.max(1, p.minLevel); lv <= Math.min(60, p.maxLevel); lv++) {
+        set.add(lv)
+        if (!(best[lv] >= p.score)) best[lv] = p.score
+        if (firstRank[lv] === undefined || p.rank < firstRank[lv]) {
+          firstRank[lv] = p.rank
+          first[lv] = key
+        }
+      }
+    }
+    v = { best, first, present }
+    m.set(k, v)
+  }
+  return v
+}
+
+/**
+ * How long a list row stays near the top, looking from `c.level`: its first stretch near the top that starts once it
+ * can be worn (`reqLevel`) and within LONG_REACH levels – an item wearable now may only reach the top when today's
+ * best drops off the list.
+ */
+export function staying(c: Ctx, slot: string, p: GqPick, reqLevel: number): Staying {
+  const { best, first, present } = slotLevels(c, slot)
+  const key = pickKey(p)
+  const there = present.get(key) ?? new Set<number>()
+  const near = (lv: number) => there.has(lv) && best[lv] > 0 && p.score >= LONG_NEAR * best[lv]
+  const start = Math.max(c.level, reqLevel)
+  const last = Math.min(60, c.level + LONG_REACH)
+  let from = start
+  while (from <= last && !near(from)) from++
+  if (from > last) from = start
+  let to = from - 1
+  while (to + 1 <= 60 && near(to + 1)) to++
+  let top: Staying['top'] = null
+  for (let lv = from; lv <= to; lv++)
+    if (first[lv] === key) {
+      if (top && top.to === lv - 1) top.to = lv
+      else if (!top) top = { from: lv, to: lv }
+    }
+  const strip: StripCell[] = []
+  for (let lv = c.level; lv < c.level + STRIP_LEVELS && lv <= 60; lv++)
+    strip.push(lv < reqLevel ? 'locked' : first[lv] === key ? 'top' : near(lv) ? 'near' : 'off')
+  return { from, to, levels: to - from + 1, top, strip }
+}
+
+/**
+ * The upgrade with the most staying power: wearable within LONG_REACH levels, better than what is worn, and near the
+ * top for the most consecutive levels (ties: higher score, then sooner). Null when nothing lasts LONG_MIN levels.
+ */
+function longTermPick(c: Ctx, slot: string, worn: { gear: Gear }[], upgrade: (p: GqPick) => Upgrade): Upgrade | null {
+  const wornIds = new Set(worn.map((w) => w.gear.id))
+  const seen = new Set<string>()
+  let best: Upgrade | null = null
+  for (const p of rowsOf(c.d, c.spec.id, c.faction, slot)) {
+    const key = pickKey(p)
+    // a row of an earlier level band says nothing about now: wait for one that is still current
+    if (p.maxLevel < c.level || seen.has(key) || wornIds.has(p.id)) continue
+    seen.add(key)
+    const req = c.d.facts.get(p.id)?.reqLevel ?? p.minLevel
+    if (req > c.level + LONG_REACH) continue
+    const u = upgrade(p)
+    if (u.delta <= 0.005 || u.life.levels < LONG_MIN) continue
+    if (
+      !best ||
+      u.life.levels > best.life.levels ||
+      (u.life.levels === best.life.levels &&
+        (p.score > best.pick.score || (p.score === best.pick.score && u.life.from < best.life.from)))
+    )
+      best = u
+  }
+  return best
 }
 
 export interface AhUpgrade extends Upgrade {

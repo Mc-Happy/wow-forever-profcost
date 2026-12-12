@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Character, Gear } from './character'
 import {
   ahUpgrades,
+  staying,
   armoryStats,
   band,
   bestLoadout,
@@ -35,6 +36,10 @@ GQ.Data.hunterItemFacts = {
     [3001]={name="Big Axe",quality=3,ilvl=30,reqLevel=25,sourceType="boss_drop",instructions="Drops."},
     [3002]={name="Small Sword",quality=2,ilvl=30,reqLevel=25,sourceType="vendor",instructions="Bought."},
     [3003]={name="Small Dagger",quality=2,ilvl=30,reqLevel=25,sourceType="vendor",instructions="Bought."},
+    [4001]={name="Old Pants",quality=1,ilvl=30,reqLevel=30,sourceType="vendor",instructions="Bought."},
+    [4002]={name="Purple Pants",quality=4,ilvl=42,reqLevel=37,sourceType="boss_drop",instructions="Drops."},
+    [4003]={name="Short Pants",quality=2,ilvl=35,reqLevel=30,sourceType="world_drop",instructions="Drops."},
+    [4004]={name="Far Pants",quality=3,ilvl=50,reqLevel=45,sourceType="world_drop",instructions="Drops."},
 }
 
 GQ.Data.hunterPicks = {
@@ -50,6 +55,13 @@ GQ.Data.hunterPicks = {
     {3002,"SecondaryHand",30,40,1,"marksmanship","Alliance",8,hand="one",route="twohand"},
     {3003,"SecondaryHand",30,40,2,"marksmanship","Alliance",7,hand="one",route="twohand"},
     {1001,"Chest",41,50,1,"marksmanship","Alliance",14.5},
+    {4003,"Legs",35,36,1,"marksmanship","Alliance",12},
+    {4001,"Legs",35,36,2,"marksmanship","Alliance",5},
+    {4002,"Legs",37,46,1,"marksmanship","Alliance",15},
+    {4003,"Legs",37,38,2,"marksmanship","Alliance",12},
+    {4001,"Legs",37,40,3,"marksmanship","Alliance",5},
+    {4004,"Legs",47,50,1,"marksmanship","Alliance",16},
+    {4002,"Legs",47,50,2,"marksmanship","Alliance",15},
 }
 `
 const ITEM_STATS = `local _, GQ = ...
@@ -136,7 +148,7 @@ const ctx = (c: Character): Ctx => ({ d, spec: gqSpecFor(c, d), faction: 'Allian
 describe('reading the tables', () => {
   it('reads picks, facts, item stats and spec weights', () => {
     expect(d.cls).toBe('HUNTER')
-    expect(d.picks).toHaveLength(12)
+    expect(d.picks).toHaveLength(19)
     expect(d.picks[6]).toMatchObject({ id: 2003, suffix: 'of Testing', suffixChance: 5 })
     expect(d.facts.get(1001)).toMatchObject({ name: 'Test Vest', sourceType: 'vendor', zone: 'Zone A' })
     expect(d.itemStats.get(1001)).toEqual({ stats: { agi: 14, armor: 100 }, dps: 0, spd: 0, ilvl: 30, kind: 'Leather' })
@@ -257,13 +269,14 @@ describe('gear score', () => {
     const s = gearScore(ctx(c), c, new Map())
     expect(s.rows.map((r) => [r.slot, r.index])).toEqual([
       ['CHEST', 65],
+      ['LEGS', 0], // empty
       ['FINGER_1', 100],
       ['FINGER_2', 100],
       ['MAIN_HAND', 100],
       ['OFF_HAND', 100],
     ])
-    expect(s.score).toBe(93)
-    expect(s.rows[4]).toMatchObject({ loadout: true, gear: { id: 3001 } })
+    expect(s.score).toBeCloseTo(465 / 6)
+    expect(s.rows[5]).toMatchObject({ loadout: true, gear: { id: 3001 } })
     expect(s.estimated).toBe(0)
   })
 
@@ -312,11 +325,73 @@ describe('upgrades', () => {
   })
 
   it('finds the ones on sale now, within the level', () => {
+    // (staying power is covered below)
     const prices = { '1003': { price: 50000, quantity: 1 }, '1001': { price: 20000, quantity: 3 } }
     const ah = ahUpgrades(slots, prices, 35)
     // 1003 needs level 40
     expect(ah.map((u) => [u.pick.id, u.perGold])).toEqual([[1001, 5]])
     expect(ahUpgrades(slots, prices, 40).map((u) => u.pick.id)).toEqual([1003, 1001])
     expect(ahUpgrades(slots, null, 40)).toEqual([])
+  })
+})
+
+describe('staying power', () => {
+  const legs = (level: number) => {
+    const c = char([gear('LEGS', 4001)], { level })
+    return slotUpgrades(ctx(c), c, new Map()).find((s) => s.gqSlot === 'Legs')!
+  }
+
+  it('counts consecutive levels within 90% of the best, from when it can be worn', () => {
+    const s = legs(35)
+    const short = s.rows.find((u) => u.pick.id === 4003)!.life
+    // 35–36 at the top; at 37 the 15-point pants arrive and 12 < 90% of 15
+    expect(short).toMatchObject({ from: 35, to: 36, levels: 2, top: { from: 35, to: 36 } })
+    const c = ctx(char([], { level: 35 }))
+    const purple = staying(
+      c,
+      'Legs',
+      d.picks.find((p) => p.id === 4002)!,
+      37,
+    )
+    // wearable at 37: #1 to 46, then within 90% of the 16-point pants to 50, then off the list
+    expect(purple).toMatchObject({ from: 37, to: 50, levels: 14, top: { from: 37, to: 46 } })
+    expect(purple.strip).toEqual(['locked', 'locked', ...Array(10).fill('top'), ...Array(4).fill('near')])
+  })
+
+  it('picks the upgrade that lasts longest, wearable within 5 levels', () => {
+    const s = legs(35)
+    // the best upgrade now is the short one; the long-term pick is the purple one two levels away
+    expect(s.rows[0].pick.id).toBe(4003)
+    expect(s.longTerm?.pick.id).toBe(4002)
+    expect(s.longTerm?.delta).toBe(10)
+    // the far pants (level 45) are out of reach at 35, and in reach at 45 – but the purple ones still last longer
+    expect(legs(45).longTerm).toMatchObject({ pick: { id: 4002 }, life: { from: 45, levels: 6 } })
+  })
+
+  it('a stretch near the top may start later, once the current best drops off', () => {
+    const c = ctx(char([], { level: 45 }))
+    const far = staying(
+      c,
+      'Legs',
+      d.picks.find((p) => p.id === 4004)!,
+      45,
+    )
+    expect(far).toMatchObject({ from: 47, to: 50, levels: 4, top: { from: 47, to: 50 } })
+  })
+
+  it('an item first seen in an earlier level band still counts', () => {
+    // 1001's first row is the 30–40 band; at 41 only its 41–50 row is current
+    const c = char([gear('CHEST', 1002)], { level: 41 })
+    const s = slotUpgrades(ctx(c), c, new Map()).find((x) => x.gqSlot === 'Chest')!
+    expect(s.longTerm).toMatchObject({ pick: { id: 1001 }, life: { from: 41, to: 50, levels: 10 } })
+  })
+
+  it('no long-term pick when nothing lasts 4 levels or beats what is worn', () => {
+    const c = char([gear('LEGS', 4002)], { level: 47 })
+    const s = slotUpgrades(ctx(c), c, new Map()).find((x) => x.gqSlot === 'Legs')!
+    // only the 16-point pants beat 15, and they last 4 levels (47–50): exactly the minimum
+    expect(s.longTerm?.pick.id).toBe(4004)
+    const c2 = char([gear('LEGS', 4004)], { level: 47 })
+    expect(slotUpgrades(ctx(c2), c2, new Map()).find((x) => x.gqSlot === 'Legs')!.longTerm).toBeNull()
   })
 })

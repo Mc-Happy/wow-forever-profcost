@@ -512,6 +512,12 @@ The **Gear** tool in the Character hub scores the loaded character's worn gear w
 * **Upgrades** – per slot the list at your level (or a later one) with gain, source, zone / NPC / quest; and the
   ones listed on the auction house now, by gain per gold (random suffixes: any roll). Party roster cards show
   each member's score.
+* **Long-term pick** – per slot, the upgrade wearable within 5 levels that stays within 10% of each level's best
+  piece for the most consecutive levels (at least 4; the stretch may start when today's best drops off). Shown as a
+  ⏳ chip on the best upgrade when it is the same item, else one "Long-term" line under it; expanded slots draw a
+  16-level strip per option (#1 / near the top / not wearable yet); the AH table has a *Lasts* column.
+* **AH prices everywhere** – any list item listed on the picked auction house now carries an `AH <price>` chip
+  (best upgrade, long-term line, expanded lists with a ★ watch toggle, weakest-slot tooltip).
 
 ## Transmutes
 

@@ -1,7 +1,7 @@
 // Gear: the character's worn gear scored with GearQuest Forever's ranked lists (class, spec, level, faction), the best
 // pieces per slot with where they come from, and the upgrades on sale now. The addon's tables are loaded by this
 // browser from the author's GitHub repository; nothing of them is stored on this site.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ItemsLike } from '../../api/types'
 import type { Character } from '../../domain/character'
 import {
@@ -14,7 +14,10 @@ import {
   gqSpecChoices,
   slotUpgrades,
   SOURCE_LABEL,
+  LONG_NEAR,
   type BarRow,
+  type GqPick,
+  type Staying,
   type GqData,
   type GqFact,
   type SlotUpgrades,
@@ -29,12 +32,12 @@ import { source } from '../../state/source'
 import { Empty, Facts, Insight, Notes } from '../blocks'
 import { CharacterLanding } from '../character/Landing'
 import { PaperDoll } from '../character/PaperDoll'
-import { Money } from '../format'
+import { Money, shortPrice } from '../format'
+import { houseLabel, multiHouse, pickedHouse } from '../../domain/houses'
 import { NumberInput } from '../NumberInput'
 import { ItemLink } from '../primitives'
 import { LARGE_ICON } from '../character/classes'
 import { ls } from '../../state/storage'
-import { useHouseReload } from '../useHouseReload'
 import { useSortable } from '../useSortable'
 import { WatchStar } from '../watch/WatchStar'
 
@@ -57,6 +60,75 @@ export function IndexBadge({ index, title }: { index: number; title?: string }) 
     </span>
   )
 }
+
+// ---------------------------------------------------------------- auction house prices (whole tab)
+
+type PriceItems = Record<string, { price: number; quantity: number }>
+/** The picked auction house's newest price summary (loaded once by the tab, follows the house picker). */
+const PricesCtx = createContext<PriceItems | null>(null)
+
+function useAh(id: number) {
+  const it = useContext(PricesCtx)?.[String(id)]
+  return it && it.quantity > 0 && it.price > 0 ? it : null
+}
+
+const ahWhere = () => (multiHouse() ? ` at ${houseLabel(pickedHouse())}` : '')
+
+/** "AH 45s" after an item that is listed now (nothing otherwise). */
+function AhChip({ pick, star = false, cat }: { pick: GqPick; star?: boolean; cat?: ItemsLike }) {
+  const it = useAh(pick.id)
+  if (!it) return null
+  return (
+    <>
+      {' '}
+      <span
+        className="gq-ah-chip"
+        data-tip-text={`Cheapest listing${ahWhere()}, ${it.quantity} listed${pick.suffix ? ', any roll of this item' : ''}`}
+      >
+        AH <Money c={it.price} />
+      </span>
+      {star ? <WatchStar id={pick.id} cat={cat} /> : null}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- staying power
+
+const range = (a: number, b: number) => (a === b ? `${a}` : `${a}–${b}`)
+/** One sentence: where it is #1 and how long it stays near the top. */
+function lifeText(l: Staying): string {
+  if (!l.levels) return 'Not near the top of the list within 5 levels'
+  const near = `within ${Math.round((1 - LONG_NEAR) * 100)}% of the best at levels ${range(l.from, l.to)}`
+  return l.top ? `Top pick at levels ${range(l.top.from, l.top.to)}, ${near}` : `Near the top: ${near}`
+}
+
+function LifeChip({ life }: { life: Staying }) {
+  return (
+    <span className="gq-life" data-tip-text={lifeText(life)}>
+      ⏳ {life.levels} lvl{life.levels === 1 ? '' : 's'}
+    </span>
+  )
+}
+
+/** Levels L…L+15 as thin cells: #1, near the top, below, not wearable yet. */
+function Strip({ life, level }: { life: Staying; level: number }) {
+  const end = level + life.strip.length - 1
+  return (
+    <span
+      className="gq-strip"
+      role="img"
+      aria-label={lifeText(life)}
+      data-tip-text={`${lifeText(life)} (levels ${level}–${end}: bright = #1, light = near the top, hollow = not wearable yet)`}
+    >
+      {life.strip.map((c, i) => (
+        <i key={i} className={c} />
+      ))}
+    </span>
+  )
+}
+
+const samePick = (a: { pick: GqPick } | null | undefined, b: { pick: GqPick } | null | undefined) =>
+  !!a && !!b && a.pick.id === b.pick.id && (a.pick.suffix ?? '') === (b.pick.suffix ?? '')
 
 function Source({ f }: { f: GqFact | null }) {
   if (!f) return <span className="muted small">–</span>
@@ -97,6 +169,8 @@ function WeakSlot({ r, up, cat }: { r: BarRow; up: SlotUpgrades | undefined; cat
   const g = r.gear
   const icon = g ? store.infos.get(g.id)?.icon : null
   const best = up?.rows.find((u) => u.delta > 0.005 && !up.worn.some((w) => w.gear.id === u.pick.id))
+  const bestAh = useAh(best?.pick.id ?? 0)
+  const lt = up?.longTerm && !samePick(up.longTerm, best) ? up.longTerm : null
   const info = [
     g ? `${g.name}: index ${r.index}/100` : `${slotName(r.gqSlot)} is empty (counts 0)`,
     r.worn?.rank ? `rank #${r.worn.rank} for your level` : g ? 'not in the list for your level' : null,
@@ -105,6 +179,10 @@ function WeakSlot({ r, up, cat }: { r: BarRow; up: SlotUpgrades | undefined; cat
     best
       ? `best upgrade: ${cat.items[best.pick.id]?.name ?? '#' + best.pick.id} +${pts(best.delta)} (${SOURCE_LABEL[best.fact?.sourceType ?? ''] ?? 'unknown source'}${best.fact?.zone ? `, ${best.fact.zone}` : ''})`
       : 'nothing better in the list',
+    best && bestAh ? `AH ${shortPrice(bestAh.price)}` : null,
+    lt
+      ? `long-term: ${cat.items[lt.pick.id]?.name ?? '#' + lt.pick.id}, ${lt.life.levels} levels from ${lt.life.from}`
+      : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -212,12 +290,19 @@ function badgesOf(rows: BarRow[]): Map<string, ReactNode> {
   return m
 }
 
-function UpgradeLine({ u, cat }: { u: Upgrade; cat: ItemsLike }) {
+function UpgradeLine({ u, cat, longTerm }: { u: Upgrade; cat: ItemsLike; longTerm: boolean }) {
   return (
     <div className="gq-up">
       <ItemLink cat={cat} id={u.pick.id} />
       {u.pick.suffix ? <span className="small muted"> {u.pick.suffix}</span> : null}{' '}
       <b className="gain">+{pts(u.delta)}</b>
+      <AhChip pick={u.pick} />
+      {longTerm ? (
+        <>
+          {' '}
+          <LifeChip life={u.life} />
+        </>
+      ) : null}
       {u.partner ? (
         <span className="small muted">
           {' '}
@@ -232,14 +317,35 @@ function UpgradeLine({ u, cat }: { u: Upgrade; cat: ItemsLike }) {
   )
 }
 
+/** The slot's long-term pick when it is not the best upgrade now: one quiet line. */
+function LongTermLine({ u, cat }: { u: Upgrade; cat: ItemsLike }) {
+  return (
+    <div className="gq-lt small">
+      <span className="gq-lt-label" data-tip="gqLongTerm">
+        ⏳ Long-term
+      </span>{' '}
+      <ItemLink cat={cat} id={u.pick.id} />
+      {u.pick.suffix ? <span className="muted"> {u.pick.suffix}</span> : null}
+      <span className="muted"> · lvl {u.life.from} · </span>
+      <span className="gq-life-plain" data-tip-text={lifeText(u.life)}>
+        {u.life.levels} lvls
+      </span>{' '}
+      <b className="gain">+{pts(u.delta)}</b>
+      <AhChip pick={u.pick} />
+    </div>
+  )
+}
+
 type SortCol = 'slot' | 'index' | 'points' | 'gain'
 
 /** Gain of the best upgrade not already worn (null: best in slot). */
 const bestUp = (s: SlotUpgrades) =>
   s.rows.find((u) => u.delta > 0.005 && !s.worn.some((w) => w.gear.id === u.pick.id)) ?? null
 
-function SlotDetail({ s, cat, shown }: { s: SlotUpgrades; cat: ItemsLike; shown: number }) {
+function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike; shown: number; level: number }) {
   const list = s.rows.slice(0, shown)
+  // the long-term pick may sit lower in today's list, or only arrive in a later level band
+  const lt = s.longTerm && !list.some((u) => samePick(u, s.longTerm)) ? s.longTerm : null
   return (
     <div className="gq-detail">
       <div className="gq-detail-head">
@@ -253,8 +359,12 @@ function SlotDetail({ s, cat, shown }: { s: SlotUpgrades; cat: ItemsLike; shown:
       <ol className="gq-list">
         {list.map((u) => {
           const worn = s.worn.some((w) => w.gear.id === u.pick.id)
+          const isLt = samePick(u, s.longTerm)
           return (
-            <li key={`${u.pick.id}-${u.pick.suffix ?? ''}-${u.pick.rank}`} className={worn ? 'worn' : ''}>
+            <li
+              key={`${u.pick.id}-${u.pick.suffix ?? ''}-${u.pick.rank}`}
+              className={`${worn ? 'worn' : ''}${isLt ? ' lt' : ''}`}
+            >
               <span className="gq-rank">#{u.pick.rank}</span>
               <IndexBadge index={u.index} />
               <div>
@@ -269,6 +379,12 @@ function SlotDetail({ s, cat, shown }: { s: SlotUpgrades; cat: ItemsLike; shown:
                   </span>
                 ) : null}
                 {worn ? <b className="gq-wearing small">wearing</b> : null}
+                {isLt ? (
+                  <b className="gq-lt-tag small" data-tip="gqLongTerm">
+                    ⏳ long-term
+                  </b>
+                ) : null}
+                {worn ? null : <AhChip pick={u.pick} star cat={cat} />}
                 {u.pick.guidePlace ? <span className="small muted"> · Wowhead guide #{u.pick.guidePlace}</span> : null}
                 {u.partner ? (
                   <span className="small muted">
@@ -282,6 +398,7 @@ function SlotDetail({ s, cat, shown }: { s: SlotUpgrades; cat: ItemsLike; shown:
                   {u.fact?.instructions ? <span className="muted"> · {u.fact.instructions}</span> : null}
                 </div>
               </div>
+              <Strip life={u.life} level={level} />
               <span className={u.delta > 0.005 ? 'gain' : 'muted'}>
                 {u.delta > 0.005 ? '+' : ''}
                 {pts(u.delta)}
@@ -289,6 +406,32 @@ function SlotDetail({ s, cat, shown }: { s: SlotUpgrades; cat: ItemsLike; shown:
             </li>
           )
         })}
+        {lt ? (
+          <li className="lt lt-extra">
+            <span
+              className="gq-rank"
+              data-tip-text="Not in the top of the list yet: it can be worn or reaches the top a few levels on"
+            >
+              ⏳
+            </span>
+            <IndexBadge index={lt.index} />
+            <div>
+              <ItemLink cat={cat} id={lt.pick.id} />
+              {lt.pick.suffix ? <span className="small muted"> {lt.pick.suffix}</span> : null}
+              <b className="gq-lt-tag small" data-tip="gqLongTerm">
+                ⏳ long-term · from lvl {lt.life.from}
+              </b>
+              <AhChip pick={lt.pick} star cat={cat} />
+              <div className="small">
+                <Source f={lt.fact} />
+                {lt.fact?.reqLevel ? <span className="muted"> · req. {lt.fact.reqLevel}</span> : null}
+                {lt.fact?.instructions ? <span className="muted"> · {lt.fact.instructions}</span> : null}
+              </div>
+            </div>
+            <Strip life={lt.life} level={level} />
+            <span className="gain">+{pts(lt.delta)}</span>
+          </li>
+        ) : null}
       </ol>
       {s.rows.length > shown ? (
         <p className="small muted gq-detail-more">
@@ -437,17 +580,18 @@ function SlotTable({
                 </td>
                 <td>
                   {best ? (
-                    <UpgradeLine u={best} cat={cat} />
+                    <UpgradeLine u={best} cat={cat} longTerm={samePick(best, s.longTerm)} />
                   ) : (
                     <span className="muted">best in slot for this level</span>
                   )}
+                  {s.longTerm && !samePick(best, s.longTerm) ? <LongTermLine u={s.longTerm} cat={cat} /> : null}
                 </td>
                 <td data-v={best?.delta ?? 0}>{best ? <b className="gain">+{pts(best.delta)}</b> : '–'}</td>
               </tr>,
               isOpen ? (
                 <tr key={`${s.gqSlot}-list`} className="legacy-detail-row gq-detail-row">
                   <td colSpan={6}>
-                    <SlotDetail s={s} cat={cat} shown={shown} />
+                    <SlotDetail s={s} cat={cat} shown={shown} level={level} />
                   </td>
                 </tr>
               ) : null,
@@ -460,25 +604,13 @@ function SlotTable({
 }
 
 function AhTable({ slots, cat, level }: { slots: SlotUpgrades[]; cat: ItemsLike; level: number }) {
-  const dataVersion = useApp((s) => s.dataVersion)
-  const houseVersion = useApp((s) => s.houseVersion)
-  const [prices, setPrices] = useState(store.prices)
-  useEffect(() => {
-    let live = true
-    void loadPrices(source())
-      .then(() => live && setPrices(store.prices))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [houseVersion])
+  const prices = useContext(PricesCtx)
   const rows = useMemo(
     () =>
-      ahUpgrades(slots, prices?.items, level)
+      ahUpgrades(slots, prices, level)
         .sort((a, b) => b.perGold - a.perGold)
         .slice(0, 30),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [slots, prices, level, dataVersion],
+    [slots, prices, level],
   )
   const root = useRef<HTMLDivElement>(null)
   useSortable(root, [rows])
@@ -491,7 +623,7 @@ function AhTable({ slots, cat, level }: { slots: SlotUpgrades[]; cat: ItemsLike;
       />
     )
   return (
-    <div ref={root} key={`${prices.snapshot}-${level}-${rows.length}`}>
+    <div ref={root} key={`${rows.map((r) => r.pick.id).join(',')}-${level}`}>
       <table className="gq-ah">
         <thead>
           <tr>
@@ -500,6 +632,12 @@ function AhTable({ slots, cat, level }: { slots: SlotUpgrades[]; cat: ItemsLike;
             <th>Gain</th>
             <th>Price</th>
             <th>Gain / g</th>
+            <th>
+              Lasts{' '}
+              <span data-tip="gqLongTerm" className="info" tabIndex={0}>
+                ⓘ
+              </span>
+            </th>
             <th>Listed</th>
             <th />
           </tr>
@@ -532,6 +670,9 @@ function AhTable({ slots, cat, level }: { slots: SlotUpgrades[]; cat: ItemsLike;
                 <Money c={u.price} />
               </td>
               <td data-v={u.perGold}>{u.perGold >= 10 ? u.perGold.toFixed(0) : u.perGold.toFixed(2)}</td>
+              <td data-v={u.life.levels}>
+                {u.life.levels ? <LifeChip life={u.life} /> : <span className="muted">–</span>}
+              </td>
               <td>{u.quantity}</td>
               <td>
                 <WatchStar id={u.pick.id} cat={cat} />
@@ -551,7 +692,19 @@ export function GearTab() {
   const { latest, setLatest, setSpec } = useGq()
   const [lvlOffset, setLvlOffset] = useState(0)
   const [shown, setShown] = useState(() => Math.min(15, Math.max(1, Number(ls.get(SHOWN_KEY)) || 5)))
-  useHouseReload(() => loadPrices(source()), true)
+  // AH prices for the whole tab: the picked house's summary, reloaded when the house picker changes
+  const houseVersion = useApp((s) => s.houseVersion)
+  const dataVersion = useApp((s) => s.dataVersion)
+  const [prices, setPrices] = useState<PriceItems | null>(store.prices?.items ?? null)
+  useEffect(() => {
+    let live = true
+    void loadPrices(source())
+      .then(() => live && setPrices(store.prices?.items ?? null))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [houseVersion, dataVersion])
 
   const level = char ? Math.min(60, char.level + lvlOffset) : 0
   const cat = useMemo(() => (gq.d ? factsCat(gq.d) : { items: {} }), [gq.d])
@@ -573,123 +726,128 @@ export function GearTab() {
   )
 
   return (
-    <div className="char-hub gear-hub">
-      <PaperDoll char={char} itemLevels={null} badges={badges} center={center} />
-      <section className="block panel-head">
-        <div className="ph-top">
-          <h2>
-            <span className="kicker">Character · gear</span>
-            Gear score{' '}
-            <span data-tip="gqScore" className="info" tabIndex={0}>
-              ⓘ
-            </span>
-          </h2>
-        </div>
-        <p className="ph-desc">
-          Your worn gear against the best pieces for your class, spec and level, from the GearQuest Forever addon.
-        </p>
-        <div className="ph-row">
-          <span className="ph-label">Options</span>
-          <div className="ph-fields">
-            {gq.d && gq.ctx ? (
-              <label data-tip-text="The spec the lists are ranked for (starts from your talent tree with the most points)">
-                Spec{' '}
-                <select
-                  value={gq.ctx.spec.id}
-                  onChange={(e) => setSpec(char.slug, e.target.value)}
-                  aria-label="Spec to rank gear for"
-                >
-                  {gqSpecChoices(gq.d).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            <label data-tip-text="Show the lists for a higher level: what to aim for next (your gear is still what is worn now)">
-              Upgrades for level{' '}
-              <NumberInput
-                min={char.level}
-                max={60}
-                step={1}
-                value={level}
-                onChange={(e) => setLvlOffset(Math.max(0, Number(e.target.value) - char.level))}
-              />
-            </label>
-            <label className="gq-slider" data-tip-text="How many options an expanded slot lists (the best first)">
-              Options per slot{' '}
-              <input
-                type="range"
-                min={1}
-                max={15}
-                step={1}
-                value={shown}
-                aria-label="Options listed per expanded slot"
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  setShown(v)
-                  ls.set(SHOWN_KEY, String(v))
-                }}
-              />
-              <b className="gq-slider-val">{shown}</b>
-            </label>
-            <label data-tip-text="Pinned: the addon revision this page was checked against. Latest: the addon's newest data on GitHub (may change format).">
-              Addon data{' '}
-              <select value={latest ? 'latest' : 'pinned'} onChange={(e) => setLatest(e.target.value === 'latest')}>
-                <option value="pinned">{GQ_PINNED.label} (pinned)</option>
-                <option value="latest">latest on GitHub</option>
-              </select>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      {!gq.score ? (
-        <section className="block">
-          <Status gq={gq} char={char} />
-        </section>
-      ) : (
-        <>
-          <ScoreSheet gq={gq} char={char} slots={slots} cat={cat} />
-          <section className="block">
+    <PricesCtx.Provider value={prices}>
+      <div className="char-hub gear-hub">
+        <PaperDoll char={char} itemLevels={null} badges={badges} center={center} />
+        <section className="block panel-head">
+          <div className="ph-top">
             <h2>
-              Upgrades by slot{' '}
-              <span className="muted small">
-                level {level}
-                {level !== char.level ? ' (preview)' : ''}
-              </span>
-            </h2>
-            <SlotTable slots={slots} rows={gq.score.rows} cat={cat} level={level} shown={shown} />
-          </section>
-          <section className="block">
-            <h2>
-              Upgrades on the auction house{' '}
-              <span data-tip="gqAh" className="info" tabIndex={0}>
+              <span className="kicker">Character · gear</span>
+              Gear score{' '}
+              <span data-tip="gqScore" className="info" tabIndex={0}>
                 ⓘ
               </span>
             </h2>
-            <AhTable slots={slots} cat={cat} level={level} />
+          </div>
+          <p className="ph-desc">
+            Your worn gear against the best pieces for your class, spec and level, from the GearQuest Forever addon.
+          </p>
+          <div className="ph-row">
+            <span className="ph-label">Options</span>
+            <div className="ph-fields">
+              {gq.d && gq.ctx ? (
+                <label data-tip-text="The spec the lists are ranked for (starts from your talent tree with the most points)">
+                  Spec{' '}
+                  <select
+                    value={gq.ctx.spec.id}
+                    onChange={(e) => setSpec(char.slug, e.target.value)}
+                    aria-label="Spec to rank gear for"
+                  >
+                    {gqSpecChoices(gq.d).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <label data-tip-text="Show the lists for a higher level: what to aim for next (your gear is still what is worn now)">
+                Upgrades for level{' '}
+                <NumberInput
+                  min={char.level}
+                  max={60}
+                  step={1}
+                  value={level}
+                  onChange={(e) => setLvlOffset(Math.max(0, Number(e.target.value) - char.level))}
+                />
+              </label>
+              <label className="gq-slider" data-tip-text="How many options an expanded slot lists (the best first)">
+                Options per slot{' '}
+                <input
+                  type="range"
+                  min={1}
+                  max={15}
+                  step={1}
+                  value={shown}
+                  aria-label="Options listed per expanded slot"
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    setShown(v)
+                    ls.set(SHOWN_KEY, String(v))
+                  }}
+                />
+                <b className="gq-slider-val">{shown}</b>
+              </label>
+              <label data-tip-text="Pinned: the addon revision this page was checked against. Latest: the addon's newest data on GitHub (may change format).">
+                Addon data{' '}
+                <select value={latest ? 'latest' : 'pinned'} onChange={(e) => setLatest(e.target.value === 'latest')}>
+                  <option value="pinned">{GQ_PINNED.label} (pinned)</option>
+                  <option value="latest">latest on GitHub</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        {!gq.score ? (
+          <section className="block">
+            <Status gq={gq} char={char} />
           </section>
-        </>
-      )}
-      <p className="small muted gq-credit">
-        Lists, scores and item sources:{' '}
-        <a href={GQ_CURSEFORGE} rel="noopener" target="_blank">
-          GearQuest Forever
-        </a>{' '}
-        by weber8210 ({latest ? 'latest' : GQ_PINNED.label}), loaded by your browser from the{' '}
-        <a href={`https://github.com/${GQ_REPO}`} rel="noopener" target="_blank">
-          addon&apos;s GitHub
-        </a>{' '}
-        – this site keeps no copy.
-      </p>
-      <Notes
-        items={[
-          'Numbers can differ slightly from the addon in game, which reads item stats from the game client.',
-          'Points are in your spec’s main stat (1 point ≈ 1 Agility for a hunter).',
-        ]}
-      />
-    </div>
+        ) : (
+          <>
+            <ScoreSheet gq={gq} char={char} slots={slots} cat={cat} />
+            <section className="block">
+              <h2>
+                Upgrades by slot{' '}
+                <span data-tip="gqLongTerm" className="info" tabIndex={0}>
+                  ⓘ
+                </span>{' '}
+                <span className="muted small">
+                  level {level}
+                  {level !== char.level ? ' (preview)' : ''}
+                </span>
+              </h2>
+              <SlotTable slots={slots} rows={gq.score.rows} cat={cat} level={level} shown={shown} />
+            </section>
+            <section className="block">
+              <h2>
+                Upgrades on the auction house{' '}
+                <span data-tip="gqAh" className="info" tabIndex={0}>
+                  ⓘ
+                </span>
+              </h2>
+              <AhTable slots={slots} cat={cat} level={level} />
+            </section>
+          </>
+        )}
+        <p className="small muted gq-credit">
+          Lists, scores and item sources:{' '}
+          <a href={GQ_CURSEFORGE} rel="noopener" target="_blank">
+            GearQuest Forever
+          </a>{' '}
+          by weber8210 ({latest ? 'latest' : GQ_PINNED.label}), loaded by your browser from the{' '}
+          <a href={`https://github.com/${GQ_REPO}`} rel="noopener" target="_blank">
+            addon&apos;s GitHub
+          </a>{' '}
+          – this site keeps no copy.
+        </p>
+        <Notes
+          items={[
+            'Numbers can differ slightly from the addon in game, which reads item stats from the game client.',
+            'Points are in your spec’s main stat (1 point ≈ 1 Agility for a hunter).',
+          ]}
+        />
+      </div>
+    </PricesCtx.Provider>
   )
 }

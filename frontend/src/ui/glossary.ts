@@ -370,6 +370,12 @@ export const GLOSSARY: Record<string, GlossaryEntry> = {
       "The average GearQuest index of your worn gear: each slot reads 0–100, where 100 is the best piece in the addon's list for your class, spec and level and 0 the worst. An empty slot counts 0.",
     long: "Item score = Σ stat × the spec's weight, plus weapon DPS × its weight, times an armor-type factor on armor slots (the addon's formula). Items in the addon's list use its own score, which also prices procs. Random-enchantment items use the roll the armory shows. Rings and trinkets are worn in pairs, so the second best already reads 100. A two-hander is compared with the best one-hand + off-hand pair, as one weapon set. Items the addon does not list are scored from their Wowhead tooltip (marked est.).",
   },
+  gqLongTerm: {
+    term: 'Long-term pick (staying power)',
+    short:
+      'The upgrade that stays near the top of the list for the most levels: you can wear it within 5 levels, it beats what you wear, and it stays within 10% of the best piece for several levels in a row (⏳ = how many).',
+    long: "For every piece the list ranks, the tool follows it level by level from when you can wear it: a level counts while the piece is in that level's list and scores at least 90% of the best piece there, and the count stops at the first level it falls behind. The stretch may start a few levels on, when today's best drops off the list. The long-term pick is the one with the longest stretch (at least 4 levels). The strip in an expanded slot shows the next 16 levels: bright = #1, light = near the top, hollow = not wearable yet. It shows when an item is worth getting even if something slightly better exists right now.",
+  },
   gqAh: {
     term: 'Upgrades on the auction house',
     short:
