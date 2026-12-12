@@ -1,7 +1,8 @@
 // Gear: the character's worn gear scored with GearQuest Forever's ranked lists (class, spec, level, faction), the best
 // pieces per slot with where they come from, and the upgrades on sale now. The addon's tables are loaded by this
 // browser from the author's GitHub repository; nothing of them is stored on this site.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { ItemsLike } from '../../api/types'
 import type { Character } from '../../domain/character'
 import {
@@ -10,6 +11,7 @@ import {
   GQ_CURSEFORGE,
   GQ_PINNED,
   GQ_REPO,
+  GQ_SLOT,
   GQ_SLOT_LABEL,
   gqSpecChoices,
   slotUpgrades,
@@ -356,9 +358,216 @@ function GsLine({ u, level }: { u: Upgrade; level: number }) {
 
 type SortCol = 'slot' | 'index' | 'points' | 'gain'
 
-/** Gain of the best upgrade not already worn (null: best in slot). */
-const bestUp = (s: SlotUpgrades) =>
-  s.rows.find((u) => u.delta > 0.005 && !s.worn.some((w) => w.gear.id === u.pick.id)) ?? null
+/** The best upgrades not already worn, best first. */
+const bestUps = (s: SlotUpgrades, n: number) =>
+  s.rows.filter((u) => u.delta > 0.005 && !s.worn.some((w) => w.gear.id === u.pick.id)).slice(0, n)
+/** The best upgrade not already worn (null: best in slot). */
+const bestUp = (s: SlotUpgrades) => bestUps(s, 1)[0] ?? null
+
+// ---------------------------------------------------------------- upgrade card on a paper-doll slot
+
+/** One item of the card, everything shown: rank, index, gain and gear score, source, level, AH price, staying power. */
+function PopItem({ u, cat, level, lt }: { u: Upgrade; cat: ItemsLike; level: number; lt: boolean }) {
+  return (
+    <li className={`gq-pop-item${lt ? ' lt' : ''}`}>
+      <div className="gq-pop-main">
+        <div className="gq-pop-name">
+          <ItemLink cat={cat} id={u.pick.id} />
+          {u.pick.suffix ? (
+            <span
+              className="small muted"
+              data-tip-text={`Best roll scored (${u.pick.suffixRange ?? ''}); ${u.pick.suffixChance ?? '?'}% chance to get this suffix`}
+            >
+              {' '}
+              {u.pick.suffix} ({u.pick.suffixChance ?? '?'}%)
+            </span>
+          ) : null}
+        </div>
+        <div className="gq-pop-meta small">
+          <span className="muted">#{u.pick.rank}</span> <IndexBadge index={u.index} />
+          {lt ? (
+            <b className="gq-lt-tag" data-tip="gqLongTerm">
+              ⏳ long-term
+            </b>
+          ) : null}
+          <AhChip pick={u.pick} star cat={cat} />
+        </div>
+        {u.partner ? (
+          <div className="small muted">
+            with <ItemLink cat={cat} id={u.partner.id} /> in the other hand
+          </div>
+        ) : null}
+        <div className="small">
+          <Source f={u.fact} />
+          {u.fact?.reqLevel ? <span className="muted"> · req. {u.fact.reqLevel}</span> : null}
+        </div>
+        {u.fact?.instructions ? <div className="small muted gq-pop-how">{u.fact.instructions}</div> : null}
+        <div className="gq-pop-life small">
+          <Strip life={u.life} level={level} />
+          <span className="muted">{lifeText(u.life)}</span>
+        </div>
+      </div>
+      <span className="gq-gain-cell gq-pop-gain">
+        <b className="gain">+{pts(u.delta)}</b>
+        <GsLine u={u} level={level} />
+      </span>
+    </li>
+  )
+}
+
+const POP_W = 390
+const POP_GAP = 12
+
+/** The card next to a clicked paper-doll slot: its top 2 upgrades, a quiet line, then the long-term pick. */
+function SlotPop({
+  anchor,
+  s,
+  row,
+  cat,
+  level,
+  onClose,
+}: {
+  anchor: HTMLElement
+  s: SlotUpgrades
+  row: BarRow | undefined
+  cat: ItemsLike
+  level: number
+  onClose: () => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null)
+
+  // beside the slot: right of the left column, left of the right column, under (or over) the weapons
+  useLayoutEffect(() => {
+    const place = () => {
+      const r = anchor.getBoundingClientRect()
+      const h = box.current?.offsetHeight ?? 300
+      const vw = document.documentElement.clientWidth
+      const vh = window.innerHeight
+      const m = 8
+      const width = Math.min(POP_W, vw - 2 * m)
+      let left: number
+      let top: number
+      if (vw < 720 || anchor.classList.contains('pd-b')) {
+        left = vw < 720 ? m : r.left + r.width / 2 - width / 2
+        top = r.bottom + POP_GAP
+        if (vw >= 720 && top + h > vh - m && r.top - POP_GAP - h >= m) top = r.top - POP_GAP - h
+      } else {
+        // past the slot's icon and text (not over the item's own name)
+        const parts = [...anchor.querySelectorAll('.pd-icon, .pd-text')].map((e) => e.getBoundingClientRect())
+        const near = parts.length ? parts : [r]
+        const lo = Math.min(...near.map((p) => p.left))
+        const hi = Math.max(...near.map((p) => p.right))
+        const right = anchor.classList.contains('pd-l')
+        left = right ? hi + POP_GAP : lo - POP_GAP - width
+        // no room on that side: go to the other one
+        if (right && left + width > vw - m) left = lo - POP_GAP - width
+        if (!right && left < m) left = hi + POP_GAP
+        top = r.top + r.height / 2 - Math.min(h / 2, 60)
+        top = Math.max(m, Math.min(top, vh - m - h))
+      }
+      left = Math.max(m, Math.min(left, vw - m - width))
+      setPos({ left: left + window.scrollX, top: top + window.scrollY, width })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [anchor, s])
+
+  // Escape or a click outside closes; focus moves in, and back to the slot on close
+  useEffect(() => {
+    const el = box.current
+    el?.focus({ preventScroll: true })
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    const down = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (!el?.contains(t) && !anchor.contains(t)) onClose()
+    }
+    document.addEventListener('keydown', key)
+    document.addEventListener('mousedown', down)
+    return () => {
+      document.removeEventListener('keydown', key)
+      document.removeEventListener('mousedown', down)
+      if (document.activeElement === document.body || el?.contains(document.activeElement))
+        anchor.focus({ preventScroll: true })
+    }
+  }, [anchor, onClose])
+
+  const top = bestUps(s, 2)
+  const lt = s.longTerm
+  const ltAt = lt ? top.findIndex((u) => samePick(u, lt)) : -1
+  const name = slotName(s.gqSlot)
+  const pair = s.gqSlot === 'Finger' || s.gqSlot === 'Trinket'
+  const g = row?.gear
+  return createPortal(
+    <div
+      ref={box}
+      className="gq-pop"
+      role="dialog"
+      aria-label={`${name} upgrades`}
+      tabIndex={-1}
+      style={pos ? { left: pos.left, top: pos.top, width: pos.width } : { visibility: 'hidden', left: 0, top: 0 }}
+    >
+      <div className="gq-pop-head">
+        <div>
+          <span className="kicker">{name} · level {level}</span>
+          <div className="small">
+            {g ? (
+              <>
+                Wearing{' '}
+                <a
+                  className={`q${QUALITY[g.quality] ?? 1}`}
+                  href={`https://www.wowhead.com/forever/item=${g.id}`}
+                  data-item={g.id}
+                  target="_blank"
+                  rel="noopener"
+                >
+                  {g.name}
+                </a>{' '}
+                {row ? <IndexBadge index={row.index} /> : null}
+                {row?.worn ? <span className="muted"> {pts(row.worn.score)} pts</span> : null}
+              </>
+            ) : (
+              <span className="muted">Empty slot</span>
+            )}
+          </div>
+          {pair && s.worn.length > 1 ? (
+            <div className="small muted">Gains are over the weaker of your two ({pts(s.baseline)} pts)</div>
+          ) : null}
+        </div>
+        <button type="button" className="gq-pop-x" aria-label="Close" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      {top.length ? (
+        <ol className="gq-pop-list">
+          {top.map((u, i) => (
+            <PopItem key={`${u.pick.id}-${u.pick.suffix ?? ''}-${i}`} u={u} cat={cat} level={level} lt={i === ltAt} />
+          ))}
+        </ol>
+      ) : (
+        <p className="small muted gq-pop-none">Best in slot for this level: nothing in the list beats it.</p>
+      )}
+      <div className="gq-pop-sep">
+        <span data-tip="gqLongTerm">⏳ Long-term</span>
+      </div>
+      {!lt ? (
+        <p className="small muted gq-pop-none">No piece stays near the top within 5 levels.</p>
+      ) : ltAt >= 0 ? (
+        <p className="small muted gq-pop-none">
+          The long-term pick is #{ltAt + 1} above · lasts {lt.life.levels} level{lt.life.levels === 1 ? '' : 's'}.
+        </p>
+      ) : (
+        <ol className="gq-pop-list">
+          <PopItem u={lt} cat={cat} level={level} lt />
+        </ol>
+      )}
+    </div>,
+    document.body,
+  )
+}
 
 function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike; shown: number; level: number }) {
   const list = s.rows.slice(0, shown)
@@ -761,8 +970,18 @@ export function GearTab() {
     () => (char && gq.ctx && gq.score ? slotUpgrades(gq.ctx, char, gq.tips, level) : []),
     [char, gq.ctx, gq.score, gq.tips, level],
   )
+  // the upgrade card of a clicked paper-doll slot (closes when the character, spec or level changes)
+  const popKey = `${char?.slug}|${gq.ctx?.spec.id}|${level}`
+  const [popAt, setPop] = useState<{ slot: string; el: HTMLElement; key: string } | null>(null)
+  const pop = popAt?.key === popKey ? popAt : null
+  const closePop = useCallback(() => setPop(null), [])
+  const clickable = useMemo(() => {
+    const have = new Set(slots.map((s) => s.gqSlot))
+    return new Set(Object.keys(GQ_SLOT).filter((k) => have.has(GQ_SLOT[k])))
+  }, [slots])
 
   if (!char) return <CharacterLanding loading={loading} />
+  const popSlot = pop ? slots.find((s) => s.gqSlot === GQ_SLOT[pop.slot]) : undefined
   const badges = gq.score ? badgesOf(gq.score.rows) : undefined
   const center = gq.score ? (
     <>
@@ -777,7 +996,26 @@ export function GearTab() {
   return (
     <PricesCtx.Provider value={prices}>
       <div className="char-hub gear-hub">
-        <PaperDoll char={char} itemLevels={null} badges={badges} center={center} />
+        <PaperDoll
+          char={char}
+          itemLevels={null}
+          badges={badges}
+          center={center}
+          onSlot={(slot, el) => setPop(pop?.slot === slot ? null : { slot, el, key: popKey })}
+          activeSlot={pop?.slot ?? null}
+          clickable={clickable}
+        />
+        {pop && popSlot ? (
+          <SlotPop
+            key={pop.slot}
+            anchor={pop.el}
+            s={popSlot}
+            row={gq.score?.rows.find((r) => r.slot === pop.slot)}
+            cat={cat}
+            level={level}
+            onClose={closePop}
+          />
+        ) : null}
         <section className="block panel-head">
           <div className="ph-top">
             <h2>

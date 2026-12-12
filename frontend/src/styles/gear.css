@@ -454,3 +454,141 @@ td > .gq-gain-cell {
 .gq-gs.muted {
   color: var(--muted);
 }
+
+/* upgrade card beside a clicked paper-doll slot */
+.gear-hub .pd-clickable {
+  cursor: pointer;
+  border-radius: 8px;
+  outline-offset: 3px;
+}
+.gear-hub .pd-clickable .pd-icon {
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.gear-hub .pd-clickable:hover .pd-icon,
+.gear-hub .pd-clickable:focus-visible .pd-icon {
+  box-shadow:
+    0 0 0 2px rgba(3, 16, 26, 0.8),
+    0 0 0 4px rgba(95, 208, 224, 0.45),
+    0 4px 12px rgba(0, 0, 0, 0.4);
+}
+.gear-hub .pd-clickable.pd-active .pd-icon {
+  box-shadow:
+    0 0 0 2px rgba(3, 16, 26, 0.8),
+    0 0 0 4px var(--glow),
+    0 4px 14px rgba(95, 208, 224, 0.35);
+}
+.gq-pop {
+  position: absolute;
+  z-index: 60;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 12px 14px 10px;
+  background: rgba(7, 34, 52, 0.97);
+  border: 1px solid rgba(198, 175, 141, 0.35);
+  border-top: 3px solid var(--sand);
+  border-radius: 8px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  color: var(--text);
+  text-align: left;
+  animation: gq-pop-in 0.14s ease-out;
+}
+.gq-pop:focus {
+  outline: none;
+}
+@keyframes gq-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gq-pop {
+    animation: none;
+  }
+}
+.gq-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.gq-pop-x {
+  flex: none;
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 1.3;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+.gq-pop-x:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+.gq-pop-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gq-pop-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 9px 0;
+}
+.gq-pop-item + .gq-pop-item {
+  border-top: 1px dashed rgba(198, 175, 141, 0.12);
+}
+.gq-pop-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.gq-pop-name {
+  font-weight: 650;
+}
+.gq-pop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.gq-pop-how {
+  line-height: 1.35;
+}
+.gq-pop-life {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.gq-pop-gain {
+  text-align: right;
+  white-space: nowrap;
+}
+.gq-pop-none {
+  margin: 8px 0;
+}
+.gq-pop-sep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gq-pop-sep::before,
+.gq-pop-sep::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(198, 175, 141, 0.18);
+}

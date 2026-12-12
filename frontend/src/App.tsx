@@ -72,7 +72,8 @@ export default function App() {
     // item links open the item drawer (a modified click opens Wowhead as usual)
     const click = (e: MouseEvent) => {
       const a = (e.target as Element).closest?.('a[data-item]') as HTMLAnchorElement | null
-      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
+      // defaultPrevented: a component used the click itself (a Gear tab paper-doll icon opens its upgrade card)
+      if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return
       e.preventDefault()
       void openItem(Number(a.dataset.item))
     }

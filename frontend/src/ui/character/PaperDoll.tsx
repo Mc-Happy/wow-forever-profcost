@@ -56,6 +56,8 @@ function Slot({
   pick,
   badge,
   side,
+  onSlot,
+  active,
 }: {
   slot: string
   g: Gear | undefined
@@ -63,10 +65,34 @@ function Slot({
   pick: Option | undefined
   badge: ReactNode
   side: 'l' | 'r' | 'b'
+  /** set: the slot opens something of the host tool (click / Enter / Space; the item name still goes to Wowhead) */
+  onSlot?: (slot: string, el: HTMLElement) => void
+  active?: boolean
 }) {
+  const click = onSlot
+    ? {
+        role: 'button',
+        tabIndex: 0,
+        'aria-expanded': !!active,
+        'aria-haspopup': 'dialog' as const,
+        'aria-label': `${EMPTY_NAME[slot] ?? slot}${g ? `: ${g.name}` : ''} – upgrades`,
+        onClick: (e: React.MouseEvent<HTMLDivElement>) => {
+          const t = e.target as Element
+          if (t.closest('.pd-name, .pd-up')) return
+          if (t.closest('a')) e.preventDefault()
+          onSlot(slot, e.currentTarget)
+        },
+        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
+          e.preventDefault()
+          onSlot(slot, e.currentTarget)
+        },
+      }
+    : {}
+  const cls = onSlot ? ` pd-clickable${active ? ' pd-active' : ''}` : ''
   if (!g)
     return (
-      <div className={`pd-slot pd-${side} pd-empty`}>
+      <div className={`pd-slot pd-${side} pd-empty${cls}`} data-slot={slot} {...click}>
         <span className="pd-icon" aria-hidden="true" />
         <span className="pd-text">
           <span className="pd-name muted">{EMPTY_NAME[slot] ?? slot}</span>
@@ -78,7 +104,7 @@ function Slot({
   const icon = store.infos.get(g.id)?.icon
   const ench = enchText(g)
   return (
-    <div className={`pd-slot pd-${side}`}>
+    <div className={`pd-slot pd-${side}${cls}`} data-slot={slot} {...click}>
       <a
         className={`pd-icon q${q}`}
         href={`${WH_URL}/item=${g.id}`}
@@ -128,6 +154,9 @@ export function PaperDoll({
   picks = new Map(),
   badges,
   center,
+  onSlot,
+  activeSlot = null,
+  clickable,
 }: {
   char: Character
   itemLevels: Map<number, number | null> | null
@@ -136,6 +165,10 @@ export function PaperDoll({
   badges?: Map<string, ReactNode>
   /** replaces the enchant-plan note in the centre */
   center?: ReactNode
+  /** slots in `clickable` call this when clicked (the Gear tab's upgrade card) */
+  onSlot?: (slot: string, el: HTMLElement) => void
+  activeSlot?: string | null
+  clickable?: Set<string>
 }) {
   const bySlot = new Map(char.gear.map((g) => [g.slot, g]))
   const cell = (slot: string, side: 'l' | 'r' | 'b') => {
@@ -149,6 +182,8 @@ export function PaperDoll({
         pick={picks.get(slot)}
         badge={badges?.get(slot) ?? null}
         side={side}
+        onSlot={onSlot && clickable?.has(slot) ? onSlot : undefined}
+        active={activeSlot === slot}
       />
     )
   }
