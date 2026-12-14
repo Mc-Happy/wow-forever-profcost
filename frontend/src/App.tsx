@@ -10,6 +10,7 @@ import { CompanionTip } from './ui/Companion'
 // secondary tabs load on first visit (smaller first download)
 const AlchemyTab = lazy(() => import('./ui/alchemy/AlchemyTab').then((m) => ({ default: m.AlchemyTab })))
 const FavorTab = lazy(() => import('./ui/favor/FavorTab').then((m) => ({ default: m.FavorTab })))
+const OverviewTab = lazy(() => import('./ui/character/Overview').then((m) => ({ default: m.OverviewTab })))
 const EnchantTab = lazy(() => import('./ui/enchants/EnchantTab').then((m) => ({ default: m.EnchantTab })))
 const TransmuteTab = lazy(() => import('./ui/transmute/TransmuteTab').then((m) => ({ default: m.TransmuteTab })))
 const LegacyTab = lazy(() => import('./ui/legacy/LegacyTab').then((m) => ({ default: m.LegacyTab })))
@@ -137,6 +138,9 @@ export default function App() {
         </div>
         <div className="tabpane" id="tab-favor" hidden={tab !== 'favor'}>
           {pane('favor', <FavorTab />)}
+        </div>
+        <div className="tabpane" id="tab-overview" hidden={tab !== 'overview'}>
+          {pane('overview', <OverviewTab />)}
         </div>
         <div className="tabpane" id="tab-enchants" hidden={tab !== 'enchants'}>
           {pane('enchants', <EnchantTab />)}

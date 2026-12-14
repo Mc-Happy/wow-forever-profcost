@@ -102,7 +102,7 @@ export function SiteHeader() {
           type="button"
           className="hub-emblem"
           aria-label="Character"
-          onClick={() => useApp.getState().set({ tab: 'enchants' })}
+          onClick={() => useApp.getState().set({ tab: 'overview' })}
         >
           <Emblem size={30} />
         </button>

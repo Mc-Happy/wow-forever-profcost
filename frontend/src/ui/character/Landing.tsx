@@ -3,6 +3,7 @@ import { HUBS, TABS, useApp, type Tab } from '../../state/app'
 import { SheetHeader } from '../Band'
 
 const PURPOSE: Record<Tab, [string, string]> = {
+  overview: ['Character sheet', 'Load a character: paper-doll, spec, professions and detailed statistics'],
   enchants: ['Enchant plan', 'Load a character: best enchant per slot for your build, priced from the AH'],
   gear: [
     'Gear score',

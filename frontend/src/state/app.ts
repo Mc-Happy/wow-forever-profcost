@@ -11,6 +11,7 @@ import type { Alternative, LegacyResult } from '../services/estimate'
 import { ls } from './storage'
 
 export type Tab =
+  | 'overview'
   | 'estimator'
   | 'legacy'
   | 'sellers'
@@ -25,6 +26,7 @@ export type Tab =
   | 'partyMats'
   | 'gear'
 export const TABS: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
   { id: 'enchants', label: 'Enchants' },
   { id: 'gear', label: 'Gear' },
   { id: 'estimator', label: 'Estimator' },
@@ -46,8 +48,8 @@ export const HUBS: { id: Hub; label: string; blurb: string; tools: Tab[] }[] = [
   {
     id: 'character',
     label: 'Character',
-    blurb: 'Your armory character: gear, enchant upgrades and stats',
-    tools: ['enchants', 'gear'],
+    blurb: 'Your armory character: stats, enchant upgrades and gear',
+    tools: ['overview', 'enchants', 'gear'],
   },
   {
     id: 'party',
@@ -213,7 +215,7 @@ export function saveForm(ctx: Ctx, tab: Tab) {
   history.replaceState(null, '', `#${h}`)
 }
 
-const initialTab = (): Tab => tabFromHash(location.hash) ?? 'enchants'
+const initialTab = (): Tab => tabFromHash(location.hash) ?? 'overview'
 
 export const useApp = create<AppState>((set) => ({
   tab: initialTab(),

@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useHouseReload } from '../useHouseReload'
 import type { Copper } from '../../api/types'
 import { auctionatorEntries } from '../../domain/auctionator'
-import { findPreset, fullWeights, PRESETS, presetKey, type Preset, type Weights } from '../../domain/buildWeights'
+import { fullWeights, PRESETS, presetKey, type Preset, type Weights } from '../../domain/buildWeights'
 import type { Character } from '../../domain/character'
-import { statSheet, type StatChange } from '../../domain/charStats'
+import type { StatChange } from '../../domain/charStats'
 import { STAT_KEYS, STAT_LABEL, type StatKey } from '../../domain/enchantEffect'
 import {
   afterHave,
@@ -32,14 +32,13 @@ import { itemName } from '../../domain/names'
 import { loadEnchantTab, type EnchantData } from '../../services/enchants'
 import { useApp } from '../../state/app'
 import { useCharacter } from '../../state/character'
+import { buildFor, readSavedWeights, useCharPlan, weightsKey, type SavedWeights } from '../../state/charPlan'
 import { partyChars, useParty } from '../../state/party'
 import { partyCrafters } from '../../domain/party'
 import { ENCHANTING } from '../../domain/enchantCatalog'
 import { ByParty } from '../party/shared'
-import { SheetHeader } from '../Band'
 import { CharacterLanding } from '../character/Landing'
 import { PaperDoll } from '../character/PaperDoll'
-import { ProfessionStrip, SpecBand } from '../character/SpecBand'
 import { source } from '../../state/source'
 import { ls } from '../../state/storage'
 import { fmtPts, Money, Pts } from '../format'
@@ -53,7 +52,6 @@ import { NumberInput } from '../NumberInput'
 import { Notes } from '../blocks'
 
 const OPTS_KEY = 'profcost.enchantOpts'
-const weightsKey = (slug: string) => `profcost.enchantWeights.${slug}`
 const manualKey = (slug: string) => `profcost.enchantManual.${slug}`
 const haveKey = (slug: string) => `profcost.enchantHave.${slug}`
 
@@ -79,137 +77,11 @@ const DEFAULT_OPTS: Opts = {
   minPerGold: 5,
 }
 
-interface SavedWeights {
-  preset: string
-  weights: Partial<Weights>
-}
-
 const QUALITY: Record<string, number> = { POOR: 0, COMMON: 1, UNCOMMON: 2, RARE: 3, EPIC: 4, LEGENDARY: 5 }
 
 const fmtRateG = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2))
 const fmtPerGold = (v: number | null) =>
   v == null ? '—' : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
-
-function fmtStat(v: number, pct?: boolean) {
-  return pct
-    ? `${v.toFixed(2)}%`
-    : Math.abs(v) >= 100 || Number.isInteger(v)
-      ? Math.round(v).toLocaleString('en-US')
-      : v.toFixed(1)
-}
-const signed = (v: number, pct?: boolean) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmtStat(Math.abs(v), pct)}`
-
-type SheetRow = ReturnType<typeof statSheet>[number]['rows'][number]
-
-/** Hover card of one stat: where it comes from, what the plan changes and what that is worth to the build. */
-function StatCard({ r, unit }: { r: SheetRow; unit: string }) {
-  const pct = r.def.pct
-  return (
-    <>
-      <div className="en-tip-head">
-        <WIcon icon={r.def.icon} />
-        <b>{r.def.label}</b>
-        <span className="en-tip-val">
-          {fmtStat(r.value, pct)}
-          {r.delta ? (
-            <>
-              {' → '}
-              <b className={r.delta > 0 ? 'good' : 'bad'}>{fmtStat(r.value + r.delta, pct)}</b>
-            </>
-          ) : null}
-        </span>
-      </div>
-      <table className="cb en-tip-cb">
-        <tbody>
-          {r.base != null ? (
-            <>
-              <tr>
-                <td>Base</td>
-                <td className="num">{fmtStat(r.base, pct)}</td>
-              </tr>
-              <tr>
-                <td>Gear, talents, buffs</td>
-                <td className="num">{signed(r.value - r.base, pct)}</td>
-              </tr>
-            </>
-          ) : null}
-          <tr className={r.base != null ? 'cb-sum' : ''}>
-            <td>Now</td>
-            <td className="num">
-              <b>{fmtStat(r.value, pct)}</b>
-            </td>
-          </tr>
-          {r.sources.map((x, i) => (
-            <tr key={i}>
-              <td className="muted">
-                {x.slot}: {x.text}
-              </td>
-              <td className={`num ${x.amount > 0 ? 'good' : 'bad'}`}>{signed(x.amount, pct)}</td>
-            </tr>
-          ))}
-          {r.delta ? (
-            <tr className="cb-sum">
-              <td>After the plan</td>
-              <td className="num">
-                <b>{fmtStat(r.value + r.delta, pct)}</b>
-              </td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-      <div className="small muted">
-        {r.weight > 0 ? (
-          <>
-            Your weights: 1 {r.def.label} = {r.weight} {unit}
-            {r.worth ? ` · the plan: ${signed(r.worth)} ${unit}` : ''}
-          </>
-        ) : r.def.from?.length ? (
-          'Not valued by your stat weights.'
-        ) : (
-          'No enchant adds this directly.'
-        )}
-        {r.delta && r.def.from?.some((k) => k === 'agi' || k === 'str' || k === 'int')
-          ? ' Derived attack power / crit / mana are not recalculated.'
-          : ''}
-      </div>
-    </>
-  )
-}
-
-function StatSheet({ sheet, unit }: { sheet: ReturnType<typeof statSheet>; unit: string }) {
-  const anyDelta = sheet.some((g) => g.rows.some((r) => Math.abs(r.delta) > 1e-9))
-  return (
-    <div className="en-sheet">
-      {sheet.map((g) => (
-        <div key={g.group} className={`en-sheet-group${g.group === 'Resistances' ? ' inline' : ''}`}>
-          <div className="en-sheet-k">{g.group}</div>
-          {g.rows.map((r) => (
-            <div
-              key={r.def.key}
-              className={`en-sheet-row has-more${r.weight > 0 ? ' valued' : ''}`}
-              tabIndex={0}
-              aria-label={`${r.def.label} ${fmtStat(r.value, r.def.pct)}`}
-            >
-              <WIcon icon={r.def.icon} />
-              <span className="en-sheet-label">{r.def.label}</span>
-              <b className="en-sheet-val">{fmtStat(r.value, r.def.pct)}</b>
-              <span className="en-sheet-delta">
-                {r.delta ? <span className={r.delta > 0 ? 'good' : 'bad'}>{signed(r.delta, r.def.pct)}</span> : null}
-              </span>
-              <span className={r.sources.length ? 'more wide' : 'more'}>
-                <StatCard r={r} unit={unit} />
-              </span>
-            </div>
-          ))}
-        </div>
-      ))}
-      <p className="small muted en-sheet-note">
-        Bright = valued by your weights{anyDelta ? ' · green / red = change from the planned enchants' : ''} · hover a
-        stat for details
-      </p>
-    </div>
-  )
-}
 
 function WeightsEditor({
   preset,
@@ -1200,7 +1072,7 @@ function RecipesBox({ recipes, d }: { recipes: RecipeLine[]; d: EnchantData }) {
 }
 
 export function EnchantTab() {
-  const { busy, dataVersion } = useApp()
+  const { dataVersion } = useApp()
   const src = source()
   const { char, version, loading } = useCharacter()
   const [d, setD] = useState<EnchantData | null>(null)
@@ -1211,12 +1083,9 @@ export function EnchantTab() {
   const root = useRef<HTMLDivElement>(null)
   useSortable(root, [d, opts, saved, manual, dataVersion, choices])
 
-  const preset = useMemo<Preset | null>(() => {
-    if (!d) return null
-    if (saved?.preset) return PRESETS.find((p) => presetKey(p) === saved.preset) ?? null
-    return findPreset(d.char.className, d.char.spec)
-  }, [d, saved])
-  const weights = useMemo(() => fullWeights({ ...(preset?.weights ?? {}), ...(saved?.weights ?? {}) }), [preset, saved])
+  const build = useMemo(() => (d ? buildFor(d.char, saved) : null), [d, saved])
+  const preset: Preset | null = build?.preset ?? null
+  const weights = useMemo(() => build?.weights ?? fullWeights({}), [build])
 
   const myEnchanting = d?.char.professions.find((p) => p.name === 'Enchanting')?.skill ?? null
   // party crafters (and the character's own professions): no tip, kits and stones they craft
@@ -1244,6 +1113,7 @@ export function EnchantTab() {
     if (next) ls.set(weightsKey(d.char.slug), JSON.stringify(next))
     else ls.remove(weightsKey(d.char.slug))
     setSaved(next)
+    useCharPlan.getState().bumpSaved() // Overview's stat sheet re-reads the weights
   }
   const setManual = (key: string, v: number | null) => {
     if (!d) return
@@ -1259,7 +1129,7 @@ export function EnchantTab() {
     useApp.getState().set({ busy: true })
     try {
       const data = await loadEnchantTab(src, c, refresh, (m) => useApp.getState().setStatus(m))
-      setSaved(ls.json<SavedWeights | null>(weightsKey(c.slug), null))
+      setSaved(readSavedWeights(c.slug))
       setManualState(ls.json<Record<string, number>>(manualKey(c.slug), {}))
       if (c.slug !== d?.char.slug) setChoices({ excluded: new Set(), chosen: new Map() })
       setD(data)
@@ -1304,25 +1174,33 @@ export function EnchantTab() {
     [slots, budget, choices, opts.minPerGold],
   )
 
+  // the plan's stat changes: Overview's stat sheet shows them (green / red)
+  const changes = useMemo<StatChange[]>(
+    () =>
+      plan.picks.map((p) => {
+        const cur = p.option.cand.effect.temporary ? null : p.slot.gear.enchant
+        return {
+          slot: p.slot.gear.slotName,
+          name: shortName(p.option.cand.name),
+          stats: p.option.cand.effect.stats,
+          replaced: cur?.effect.stats ?? null,
+          replacedName: cur ? cur.display.replace(/^Enchanted:\s*/, '') : null,
+        }
+      }),
+    [plan],
+  )
+  const planSlug = d?.char.slug ?? null
+  useEffect(() => {
+    if (planSlug) useCharPlan.getState().publish(planSlug, changes)
+  }, [planSlug, changes])
+
   if (!char) return <CharacterLanding loading={loading} />
   const c = d?.char.slug === char.slug ? d : null
-  const changes: StatChange[] = plan.picks.map((p) => {
-    const cur = p.option.cand.effect.temporary ? null : p.slot.gear.enchant
-    return {
-      slot: p.slot.gear.slotName,
-      name: shortName(p.option.cand.name),
-      stats: p.option.cand.effect.stats,
-      replaced: cur?.effect.stats ?? null,
-      replacedName: cur ? cur.display.replace(/^Enchanted:\s*/, '') : null,
-    }
-  })
   const pickBySlot = new Map(plan.picks.map((p) => [p.slot.gear.slot, p.option]))
 
   return (
     <div className="char-hub" ref={root} key={`${dataVersion}-${char.slug}`}>
       <PaperDoll char={char} itemLevels={d?.itemLevels ?? null} picks={pickBySlot} />
-      <SpecBand char={char} preset={preset} />
-      <ProfessionStrip char={char} />
       <section className="block panel-head en-options" id="enchantPlan">
         <div className="ph-top">
           <h2>
@@ -1452,14 +1330,6 @@ export function EnchantTab() {
             preset={preset}
             plan={plan}
           />
-          <section className="sheet" id="charSheet">
-            <SheetHeader kicker="Character sheet" title="Detailed statistics" />
-            <StatSheet sheet={statSheet(c.char, weights, changes)} unit={preset?.unit ?? 'point'} />
-            <p className="small sheet-foot">
-              Armory data from {new Date(c.char.fetchedAt * 1000).toLocaleString()} (updates after logging out)
-              {busy ? ' · loading…' : ''}
-            </p>
-          </section>
         </>
       ) : (
         <p className="muted empty-state">Loading enchants, effects and prices…</p>

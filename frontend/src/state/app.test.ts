@@ -14,6 +14,7 @@ describe('hubs', () => {
     expect(new Set(tools).size).toBe(tools.length)
   })
   it('map tools to their hub', () => {
+    expect(app.hubOf('overview')).toBe('character')
     expect(app.hubOf('enchants')).toBe('character')
     expect(app.hubOf('legacy')).toBe('leveling')
     expect(app.hubOf('transmute')).toBe('alchemy')
@@ -30,6 +31,6 @@ describe('hubs', () => {
     expect(app.tabFromHash('')).toBeNull()
   })
   it('open with the Character hub by default', () => {
-    expect(app.useApp.getState().tab).toBe('enchants')
+    expect(app.useApp.getState().tab).toBe('overview')
   })
 })

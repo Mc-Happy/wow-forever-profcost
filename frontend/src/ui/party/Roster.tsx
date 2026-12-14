@@ -159,7 +159,7 @@ function MemberCard({ c, active }: { c: Character; active: boolean }) {
           <button
             type="button"
             className="secondary"
-            onClick={() => void activate(c.slug).then(() => useApp.getState().set({ tab: 'enchants' }))}
+            onClick={() => void activate(c.slug).then(() => useApp.getState().set({ tab: 'overview' }))}
           >
             Open in Character
           </button>
