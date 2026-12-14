@@ -308,7 +308,8 @@ pub fn csp_meta(html: &str) -> String {
         "default-src 'self'".to_string(),
         format!("script-src 'self' {} https://wow.zamimg.com https://nether.wowhead.com", hashes.join(" ")),
         "style-src 'self' 'unsafe-inline' https://wow.zamimg.com".into(),
-        "img-src 'self' data: https://wow.zamimg.com https://*.wowhead.com".into(),
+        // character avatars (Blizzard character-media renders)
+        "img-src 'self' data: https://wow.zamimg.com https://*.wowhead.com https://render.worldofwarcraft.com".into(),
         "font-src 'self' https://wow.zamimg.com".into(),
         // GearQuest Forever tables: the visitor's browser reads them from the addon's GitHub (never copied here)
         "connect-src 'self' https://nether.wowhead.com https://*.wowhead.com https://raw.githubusercontent.com".into(),
@@ -601,5 +602,9 @@ mod tests {
             csp_meta("<html></html>")
                 .contains("connect-src 'self' https://nether.wowhead.com https://*.wowhead.com https://raw.githubusercontent.com")
         );
+    }
+    #[test]
+    fn csp_allows_character_avatars() {
+        assert!(csp_meta("<html></html>").contains("https://render.worldofwarcraft.com"));
     }
 }
