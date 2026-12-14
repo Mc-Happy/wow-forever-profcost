@@ -5,7 +5,8 @@ name: Build & deploy site
 
 on:
   schedule:
-    - cron: "17 * * * *"      # hourly, off the top of the hour (Blizzard publishes ~hourly)
+    - cron: "23 * * * *"      # hourly all day, off the top of the hour (Blizzard publishes ~hourly); keeps snapshot gaps < 2.5h (MAX_GAP_H) for sell-through
+    - cron: "53 11-22 * * *"  # extra run 12:53-23:53 CET (cron is UTC; an hour later under CEST): fresher data in the busy hours
   workflow_dispatch:
   push:
     branches: [main]
