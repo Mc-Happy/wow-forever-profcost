@@ -1,7 +1,17 @@
 // Gear: the character's worn gear scored with GearQuest Forever's ranked lists (class, spec, level, faction), the best
 // pieces per slot with where they come from, and the upgrades on sale now. The addon's tables are loaded by this
 // browser from the author's GitHub repository; nothing of them is stored on this site.
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import type { ItemsLike } from '../../api/types'
 import type { Character } from '../../domain/character'
@@ -512,7 +522,9 @@ function SlotPop({
     >
       <div className="gq-pop-head">
         <div>
-          <span className="kicker">{name} · level {level}</span>
+          <span className="kicker">
+            {name} · level {level}
+          </span>
           <div className="small">
             {g ? (
               <>
