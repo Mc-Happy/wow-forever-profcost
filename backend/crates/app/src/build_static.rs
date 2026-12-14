@@ -149,13 +149,18 @@ async fn prefetch_tips(app: &App, keys: &BTreeSet<(&'static str, i64)>, deadline
 /// (endpoint, skill, guide) -> body
 type Wowhead = Vec<((String, i64, Option<i64>), Vec<u8>)>;
 
-pub async fn collect(app: &App, deadline: f64) {
+/// This hour's auction data (one tick per collector).
+pub async fn collect(app: &App) {
     if app.bnet.is_some() {
         collectors::bnet_tick(app, false).await;
     } else {
         tracing::warn!("Blizzard API not configured - order books and sales stats will be missing");
     }
     collectors::market_tick(app, false).await;
+}
+
+/// Price-history backfill with whatever budget is left (it can always use more on a cold cache).
+pub async fn backfill(app: &App, deadline: f64) {
     while clock::now() < deadline {
         let mut done = 0;
         for h in &app.houses {
@@ -597,7 +602,7 @@ pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyh
         h.market.lock().expect("market").extra = ids;
     }
     if !no_collect {
-        collect(app, deadline).await;
+        collect(app).await;
     }
     let html = std::fs::read_to_string(app.root.join("index.html"))?;
     let wh = load_wowhead(app).await;
@@ -609,9 +614,14 @@ pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyh
         let gear: BTreeSet<i64> = app.cfg.characters.iter().flat_map(|s| character_gear(app, s)).collect();
         prefetch(app, "item", &gear.iter().copied().collect::<Vec<_>>(), deadline).await;
         prefetch_tips(app, &gear.iter().map(|&i| ("item", i)).collect(), deadline).await;
-        prefetch(app, "item", &items, deadline).await;
-        prefetch(app, "spell", &spells, deadline).await;
-        prefetch_tips(app, &tip_keys(&wh), deadline).await;
+        // Wowhead data the tabs need before more history: at most half the budget, small and essential sets first.
+        // (Backfill used to run first and, on a cold Actions cache, took the whole budget every run - the Enchants
+        // tab then had no enchant tooltips or spell data.)
+        let wh_deadline = (start + budget_s / 2.0).min(deadline);
+        prefetch_tips(app, &tip_keys(&wh), wh_deadline).await;
+        prefetch(app, "spell", &spells, wh_deadline).await;
+        prefetch(app, "item", &items, wh_deadline).await;
+        backfill(app, deadline).await;
         app.save_all();
         let n = app.cache.prune(CACHE_MAX_AGE);
         if n > 0 {
