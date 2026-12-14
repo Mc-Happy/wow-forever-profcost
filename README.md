@@ -491,9 +491,18 @@ the character's build, with the AH cost and what an enchanter needs to make it.
   without gold. They add to the total but not to the ranking (a one-time cost your enchanter may already have paid).
 * **Plan** – one enchant per slot: the biggest gain everywhere, or with a **budget** the best gain per gold first and
   then upgrades with what is left. Shopping list + *Copy for Auctionator*.
-* **GitHub Pages** – the static snapshot includes the characters listed in `characters` (config) or
-  `PROFCOST_CHARACTERS` (comma-separated; Actions variable `PROFCOST_CHARACTERS`) and the tooltip texts. Those
-  characters become public on the site (the armory is public anyway); any other name needs a local backend.
+* **GitHub Pages – unlisted characters** – the static snapshot includes the characters listed in `characters`
+  (config) or `PROFCOST_CHARACTERS` (comma-separated "First Surname"; on GitHub an Actions **secret**, so the names never
+  enter the repository). The site holds no character name in readable form and cannot list them:
+  - each profile is stored as `bnet/c/{id}.json`, where `id` and an AES-256-GCM key are derived from the name with
+    PBKDF2-SHA256 (600,000 rounds; `backend/crates/app/src/unlisted.rs` = `frontend/src/api/unlisted.ts`);
+  - a visitor who types the exact name derives both in the browser, while any other name only gets "not found";
+  - the manifest has no character list, the build logs characters by number, the workflow masks each name, the
+    profiles are removed from the Actions cache, and the leak guard fails the build if a name appears anywhere in
+    `site/`.
+
+  Unlisted is not secret: anyone who knows or guesses an exact name can load that profile, just as on the armory.
+  Any other name needs a local backend (`profcost serve`).
 
 ## Gear score (GearQuest Forever)
 

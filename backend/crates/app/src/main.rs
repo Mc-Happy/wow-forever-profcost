@@ -8,6 +8,7 @@ mod app;
 mod build_static;
 mod collectors;
 mod routes;
+mod unlisted;
 mod watch;
 
 use anyhow::Context;

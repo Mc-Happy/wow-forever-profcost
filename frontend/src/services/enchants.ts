@@ -1,6 +1,6 @@
 // Data loading for the Enchants tab: the character (Blizzard Profile API via the backend), the four enchant-making
 // professions' catalogs, tooltip texts (effects), and AH order books + history for everything that could be bought.
-import { pool, StaticSource, type DataSource } from '../api/source'
+import { pool, type DataSource } from '../api/source'
 import type { Catalog, CharacterJson, ItemsLike, TooltipText } from '../api/types'
 import { parseCharacter, type Character } from '../domain/character'
 import { buildCandidates, candidateTipKeys, ENCHANT_PROFS, fits, type Candidate } from '../domain/enchantCatalog'
@@ -37,11 +37,6 @@ export async function loadTips(src: DataSource, keys: string[], onProgress?: (d:
     }
     onProgress?.(++done, todo.length)
   })
-}
-
-/** Characters available in a static snapshot (live backend: any name can be looked up → null). */
-export async function snapshotCharacters(src: DataSource): Promise<string[] | null> {
-  return src instanceof StaticSource ? src.characters() : null
 }
 
 export async function loadCharacter(src: DataSource, slug: string, refresh = false): Promise<Character> {

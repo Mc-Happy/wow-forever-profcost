@@ -1683,12 +1683,15 @@ dependencies = [
 name = "profcost"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "axum",
  "base64",
  "clap",
  "form_urlencoded",
  "futures",
+ "getrandom 0.4.3",
+ "hmac",
  "indexmap",
  "profcost-clients",
  "profcost-core",

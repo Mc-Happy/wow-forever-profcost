@@ -1,6 +1,11 @@
 // Data access: the live backend (ProxySource) or a static snapshot on GitHub Pages (StaticSource). Both answer the
 // same route URLs with the same JSON, so everything above this layer is unaware of where data comes from.
 import type { CompactSeries, Manifest } from './types'
+import { derive, open, type SealedFile } from './unlisted'
+
+/** What a visitor sees for a name the static site does not carry (the site cannot say which names it has). */
+export const UNLISTED_MISS =
+  'Not found on this site. Characters here are unlisted: type the exact name and surname. For any character, run the app locally (profcost serve).'
 
 export class HttpError extends Error {
   readonly status: number
@@ -67,7 +72,6 @@ type ManifestSets = Manifest & {
     item: Set<number>
     spell: Set<number>
     guide: Set<string>
-    character: Set<string>
     tip: Set<string>
   }
 }
@@ -141,7 +145,6 @@ export class StaticSource implements DataSource {
         item: new Set(m.item),
         spell: new Set(m.spell),
         guide: new Set(m.guide),
-        character: new Set(m.character ?? []),
         tip: new Set(m.tip ?? []),
       },
     }))
@@ -173,11 +176,6 @@ export class StaticSource implements DataSource {
     return (await this.getManifest()).houses ?? null
   }
 
-  /** Character slugs snapshotted by the build (`characters` in the config). */
-  async characters(): Promise<string[]> {
-    return [...(await this.getManifest()).sets.character]
-  }
-
   private async resolve(url: string): Promise<unknown> {
     const u = new URL(url, 'http://static.invalid')
     const p = u.pathname
@@ -203,13 +201,16 @@ export class StaticSource implements DataSource {
       return this.file(`wh/tip/${r[1]}/${r[2]}.json`)
     }
     if ((r = p.match(/^\/bnet\/character\/([^/]+)$/))) {
-      const slug = decodeURIComponent(r[1]).toLowerCase()
-      if (!m.sets.character.has(slug))
-        throw new HttpError(
-          `${slug}: this snapshot only has ${[...m.sets.character].join(', ') || 'no characters'}`,
-          404,
-        )
-      return this.file(`bnet/character/${encodeURIComponent(slug)}.json`)
+      // unlisted: the file is named and encrypted by the name (see api/unlisted.ts); no list exists to check against
+      const d = await derive(decodeURIComponent(r[1]).toLowerCase())
+      let sealed: SealedFile
+      try {
+        sealed = await this.file<SealedFile>(`bnet/c/${d.id}.json`)
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 404) throw new HttpError(UNLISTED_MISS, 404)
+        throw e
+      }
+      return JSON.parse(await open(d, sealed)) as unknown
     }
     // per auction house: the primary house at the top level, others under h/<key>/ with their own manifest sets
     const ah = q.get('ah')

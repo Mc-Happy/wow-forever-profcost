@@ -65,13 +65,27 @@ jobs:
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-
 
+      # Character names are a secret (never in the repo); mask each one and its slug so no log line can show it.
+      - name: Mask character names
+        env:
+          CHARS: ${{ secrets.PROFCOST_CHARACTERS }}
+        run: |
+          IFS=',' read -ra names <<< "$CHARS"
+          for n in "${names[@]}"; do
+            n="$(echo "$n" | xargs)"
+            [ -z "$n" ] && continue
+            slug="$(echo "$n" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')"
+            for v in "$n" "$slug" "${n%% *}" "${n##* }"; do echo "::add-mask::$v"; done
+          done
+
       - name: Collect data and build site
         id: build
         env:
           UNDERMINE_API_KEY: ${{ secrets.UNDERMINE_API_KEY }}
           BNET_CLIENT_ID: ${{ secrets.BNET_CLIENT_ID }}
           BNET_CLIENT_SECRET: ${{ secrets.BNET_CLIENT_SECRET }}
-          PROFCOST_CHARACTERS: ${{ vars.PROFCOST_CHARACTERS }}  # e.g. "Mirelle Hartwood" (comma-separated) for the Enchants tab
+          # comma-separated "First Surname" list; published unlisted (encrypted, see backend/crates/app/src/unlisted.rs)
+          PROFCOST_CHARACTERS: ${{ secrets.PROFCOST_CHARACTERS }}
           BUILD_FETCH_BUDGET_S: "1200"
           RUST_LOG: info
         run: backend/target/release/profcost --root . build-static --out site

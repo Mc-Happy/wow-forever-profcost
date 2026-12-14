@@ -93,10 +93,11 @@ pub fn tip_keys(app: &App, wh: &Wowhead) -> BTreeSet<(&'static str, i64)> {
 
 /// Fetch the configured characters (cached 30 min by the route) so the snapshot has them.
 async fn fetch_characters(app: &App) {
-    for slug in &app.cfg.characters {
+    for (i, slug) in app.cfg.characters.iter().enumerate() {
         let r = route(app, &format!("/bnet/character/{slug}"), "").await;
         if r.status != 200 {
-            tracing::warn!("character {slug}: HTTP {} {}", r.status, String::from_utf8_lossy(&r.body));
+            // never the name or the body (it may echo it): Actions logs are public
+            tracing::warn!("character #{}: HTTP {}", i + 1, r.status);
         }
     }
 }
@@ -373,17 +374,18 @@ async fn build_site(app: &App, out: &Path, wh: &Wowhead, html: &str, items: &[i6
         }
     }
 
-    // Enchants tab: characters and tooltip texts (manifest keys only when present, so older layouts stay identical)
-    let mut chars = Vec::new();
+    // Enchants tab: characters are unlisted - named and encrypted by their name (see unlisted.rs), never in the manifest
+    let mut n_chars = 0;
     for slug in &app.cfg.characters {
         if let Some(hit) = app.cache.get(&character_key(slug), FOREVER) {
-            s.write_bytes(&format!("bnet/character/{slug}.json"), &hit.body)?;
-            chars.push(json!(slug));
+            let (id, key) = crate::unlisted::derive(slug);
+            let sealed = crate::unlisted::seal(&id, &key, &hit.body, crate::unlisted::random_nonce()?);
+            s.write_bytes(&format!("bnet/c/{id}.json"), &serde_json::to_vec(&sealed)?)?;
+            n_chars += 1;
         }
     }
-    if !chars.is_empty() {
-        manifest["character"] = Value::Array(chars);
-    }
+    tracing::info!("{n_chars} of {} unlisted characters published", app.cfg.characters.len());
+    // tooltip texts (manifest key only when present, so older layouts stay identical)
     let mut tips = Vec::new();
     for (k, i) in tip_keys(app, wh) {
         if let Some(hit) = app.cache.get(&format!("tip:{k}:{i}"), FOREVER) {
@@ -523,6 +525,7 @@ pub async fn leak_guard(app: &App, out: &Path) -> anyhow::Result<()> {
         needles.push(t);
     }
     needles.retain(|v| v.len() >= 8 && !v.starts_with("PASTE_") && !v.starts_with("YOUR_"));
+    let names = character_needles(&app.cfg.characters);
     let mut bad = Vec::new();
     let mut stack = vec![out.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -532,7 +535,10 @@ pub async fn leak_guard(app: &App, out: &Path) -> anyhow::Result<()> {
                 stack.push(p);
             } else {
                 let data = std::fs::read(&p)?;
-                if needles.iter().any(|n| data.windows(n.len()).any(|w| w == n.as_bytes())) {
+                let lower = data.to_ascii_lowercase();
+                if needles.iter().any(|n| data.windows(n.len()).any(|w| w == n.as_bytes()))
+                    || names.iter().any(|n| lower.windows(n.len()).any(|w| w == n.as_bytes()))
+                {
                     bad.push(p.strip_prefix(out).unwrap_or(&p).display().to_string());
                 }
             }
@@ -540,10 +546,20 @@ pub async fn leak_guard(app: &App, out: &Path) -> anyhow::Result<()> {
     }
     if !bad.is_empty() {
         let _ = std::fs::remove_dir_all(out);
-        anyhow::bail!("LEAK GUARD: a secret value was found in {} file(s) (e.g. {}) - site deleted, not deploying", bad.len(), bad[0]);
+        anyhow::bail!(
+            "LEAK GUARD: a secret value or character name was found in {} file(s) (e.g. {}) - site deleted, not deploying",
+            bad.len(),
+            bad[0]
+        );
     }
-    tracing::info!("leak guard: {} secret values checked, none found", needles.len());
+    tracing::info!("leak guard: {} secret values and {} character names checked, none found", needles.len(), app.cfg.characters.len());
     Ok(())
+}
+
+/// Lower-case spellings of the configured character names the published site must not contain
+/// (`first-surname`, `first surname`, `firstsurname`).
+pub fn character_needles(slugs: &[String]) -> Vec<String> {
+    slugs.iter().flat_map(|s| [s.clone(), s.replace('-', " "), s.replace('-', "")]).collect()
 }
 
 pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyhow::Result<()> {
@@ -573,7 +589,12 @@ pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyh
         }
     }
     let built_at = py::iso(clock::now());
-    build_site(app, out, &wh, &html, &items, &spells, &built_at).await?;
+    let built = build_site(app, out, &wh, &html, &items, &spells, &built_at).await;
+    // characters' profiles must not travel in the saved Actions cache either (it is refetched every run)
+    for slug in &app.cfg.characters {
+        app.cache.remove(&character_key(slug));
+    }
+    built?;
     leak_guard(app, out).await?;
     tracing::info!("done in {:.0} s", clock::now() - start);
     Ok(())
@@ -603,6 +624,12 @@ mod tests {
                 .contains("connect-src 'self' https://nether.wowhead.com https://*.wowhead.com https://raw.githubusercontent.com")
         );
     }
+    #[test]
+    fn character_names_are_guarded_in_every_spelling() {
+        let n = character_needles(&["mirelle-hartwood".to_string()]);
+        assert_eq!(n, vec!["mirelle-hartwood", "mirelle hartwood", "mirellehartwood"]);
+    }
+
     #[test]
     fn csp_allows_character_avatars() {
         assert!(csp_meta("<html></html>").contains("https://render.worldofwarcraft.com"));

@@ -259,8 +259,6 @@ export interface Manifest {
   item: number[]
   spell: number[]
   guide: string[]
-  /** character slugs snapshotted from the Blizzard Profile API (optional: older snapshots lack it) */
-  character?: string[]
   /** tooltip texts: "spell:ID" / "item:ID" */
   tip?: string[]
   /** auction houses (only with 2+ houses): the primary one uses the top-level files, others live under h/<key>/ */

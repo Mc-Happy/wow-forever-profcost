@@ -54,6 +54,13 @@ impl Cache {
         std::fs::write(meta_p, serde_json::to_vec(&meta).map_err(std::io::Error::other)?)
     }
 
+    /// Forget an entry (both files); missing files are fine.
+    pub fn remove(&self, key: &str) {
+        let (body_p, meta_p) = self.paths(key);
+        let _ = std::fs::remove_file(body_p);
+        let _ = std::fs::remove_file(meta_p);
+    }
+
     /// Delete files older than `max_age` seconds (keeps the Actions cache small). Returns how many were removed.
     pub fn prune(&self, max_age: f64) -> usize {
         let now = std::time::SystemTime::now();
