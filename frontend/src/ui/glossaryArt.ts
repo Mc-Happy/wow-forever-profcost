@@ -3,7 +3,24 @@
 // markup (no data) - rendered as HTML by the help drawer and tooltips.
 type Pt = [number, number]
 const d = (s?: number) => (s ? ` style="animation-delay:${s}s"` : '')
-const sv = (body: string) => `<svg class="ga" viewBox="0 0 160 80" aria-hidden="true" focusable="false">${body}</svg>`
+/** Helpers compose attributes (`coin(.., move(..))` adds a second `class`/`style`), but HTML keeps only the first of a
+ *  repeated attribute – which silently dropped `a-move` and the delays. Merge repeats into one attribute per tag. */
+const mergeAttrs = (tag: string) => {
+  for (const [name, sep] of [
+    ['class', ' '],
+    ['style', ';'],
+  ] as const) {
+    const re = new RegExp(` ${name}="([^"]*)"`, 'g')
+    const vals = [...tag.matchAll(re)].map((m) => m[1])
+    if (vals.length > 1) {
+      let first = true
+      tag = tag.replace(re, () => (first ? ((first = false), ` ${name}="${vals.join(sep)}"`) : ''))
+    }
+  }
+  return tag
+}
+const sv = (body: string) =>
+  `<svg class="ga" viewBox="0 0 160 80" aria-hidden="true" focusable="false">${body.replace(/<[a-z][^>]*>/g, mergeAttrs)}</svg>`
 const t = (x: number, y: number, s: string, cls = 't-ink', anchor = 'middle', size = 8.5) =>
   `<text x="${x}" y="${y}" class="ga-t ${cls}" text-anchor="${anchor}" font-size="${size}">${s}</text>`
 const r = (x: number, y: number, w: number, h: number, cls: string, extra = '') =>
@@ -265,4 +282,89 @@ export const GA: Record<string, string> = {
   plan: sv(
     `${[0, 1, 2, 3].map((i) => r(14 + i * 34, 58 - i * 14, 34, 6, 'f-blue a-fade', d(i * 0.25)) + t(31 + i * 34, 52 - i * 14, ['recipe A', 'recipe B', 'recipe C', 'recipe D'][i], 't-muted', 'middle', 7)).join('')}${t(146, 76, 'skill →', 't-muted', 'end', 7.5)}`,
   ),
+  // ---- auction houses ----
+  auctionHouse:
+    sv(`${r(14, 14, 56, 30, 'f-panel s-muted1')}${t(42, 27, 'Alliance', 't-ink', 'middle', 8)}${t(42, 38, 'cut 5%', 't-muted', 'middle', 7.5)}
+      ${r(90, 14, 56, 30, 'f-panel s-gold a-pop', d(0.3))}${t(118, 27, 'Blackwater', 't-gold', 'middle', 8)}${t(118, 38, 'cut 15%', 't-muted', 'middle', 7.5)}
+      ${arrow(118, 47, 118, 60, 's-gold', 0.7)}${t(80, 72, 'picked house → every tab follows', 't-muted', 'middle', 7.5)}`),
+  betterAt:
+    sv(`${r(14, 40, 30, 22, 'f-blue a-grow')}${t(29, 74, 'here 10s', 't-muted', 'middle', 7.5)}${r(64, 24, 30, 38, 'f-good a-grow', d(0.4))}${t(79, 74, 'other 14s', 't-ink', 'middle', 7.5)}
+      <line x1="44" y1="24" x2="64" y2="24" class="s-dash a-fade"${d(1)}/><line x1="44" y1="40" x2="56" y2="40" class="s-dash a-fade"${d(1)}/>
+      <line x1="52" y1="24" x2="52" y2="40" class="s-gold a-fade"${d(1)}/>${t(124, 36, '+4s / unit', 't-gold', 'middle', 9)}${t(124, 48, 'after its cut', 't-muted', 'middle', 7.5)}`),
+  crossHouse:
+    sv(`${r(8, 22, 44, 26, 'f-panel s-muted1')}${t(30, 33, 'house A', 't-muted', 'middle', 7.5)}${t(30, 43, 'buy 8s', 't-ink', 'middle', 8)}
+      ${item(60, 30, 'f-blue', move(-36, 0, 0.2))}${arrow(72, 35, 102, 35, 's-gold', 0.5)}
+      ${r(108, 22, 44, 26, 'f-panel s-gold')}${t(130, 33, 'house B', 't-muted', 'middle', 7.5)}${t(130, 43, 'nets 12s', 't-good', 'middle', 8)}
+      ${t(80, 70, '+4s each × what B sells per day', 't-muted', 'middle', 7.5)}`),
+  ahBest:
+    sv(`${[0, 1, 2].map((i) => r(14, 14 + i * 16, 60, 9, 'f-line') + t(86, 22 + i * 16, ['A 3s', 'N 2s', 'A 5s'][i], 't-ink', 'start', 8) + `<circle cx="122" cy="${18 + i * 16}" r="4" class="${i === 1 ? 'f-gold' : 'f-blue'} a-pop"${d(0.3 + 0.3 * i)}/>`).join('')}
+      ${t(132, 21, 'Alliance', 't-muted', 'start', 7)}${t(132, 37, 'Neutral', 't-muted', 'start', 7)}${t(80, 72, 'each line bought where cheapest', 't-muted', 'middle', 7.5)}`),
+  profitPerDay:
+    sv(`${coin(20, 34)}${t(20, 54, 'margin', 't-muted', 'middle', 7.5)}${t(40, 38, '×', 't-ink', 'middle', 12)}
+      ${[0, 1, 2, 3, 4, 5].map((i) => item(52 + (i % 3) * 11, 24 + Math.floor(i / 3) * 11, 'f-blue a-pop', d(0.15 * i))).join('')}${t(68, 54, 'sold / day', 't-muted', 'middle', 7.5)}
+      ${t(96, 38, '=', 't-ink', 'middle', 12)}${t(128, 38, '12s/day', 't-gold', 'middle', 10)}${t(80, 72, 'after the AH cut and materials', 't-muted', 'middle', 7.5)}`),
+  youPerDay:
+    sv(`${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `<circle cx="${14 + i * 10}" cy="22" r="3.5" class="${i < 3 ? 'f-gold a-pop' : 'f-muted'}"${i < 3 ? d(0.2 * i) : ''}/>`).join('')}
+      ${t(56, 12, 'buyers today', 't-muted', 'middle', 7.5)}${t(34, 40, 'your share', 't-gold', 'middle', 7.5)}${arrow(112, 22, 130, 22, 's-gold', 0.8)}${t(144, 26, '3/day', 't-ink', 'middle', 8.5)}
+      ${r(14, 50, 90, 8, 'f-line')}${r(14, 50, 50, 8, 'f-blue a-growx', d(0.4))}${t(110, 57, 'max 5 posted', 't-muted', 'start', 7.5)}${t(80, 74, 'capped by the sale rate', 't-muted', 'middle', 7.5)}`),
+  // ---- enchants ----
+  enchantPlanner:
+    sv(`${r(10, 24, 24, 24, 'f-panel s-gold')}<path d="M22,30 l2,5 5,1 -5,2 -2,5 -2,-5 -5,-2 5,-1 z" class="f-gold a-pulse"/>${arrow(38, 36, 56, 36, 's-muted', 0.2)}
+      ${[0, 1, 2].map((i) => r(62, 16 + i * 16, [64, 44, 20][i], 9, 'f-blue a-growx', d(0.3 + 0.25 * i)) + t(132, 24 + i * 16, ['+12 pts', '+8', '+3'][i], i ? 't-muted' : 't-gold', 'start', 8)).join('')}
+      ${t(80, 74, 'ranked by your stat weights', 't-muted', 'middle', 7.5)}`),
+  totalGain:
+    sv(`${[0, 1, 2].map((i) => r(14 + i * 26, 30, 20, 9, 'f-blue a-fade', d(0.2 * i)) + t(24 + i * 26, 26, ['+12', '+8', '+5'][i], 't-muted', 'middle', 7.5)).join('')}
+      ${t(96, 38, '=', 't-ink', 'middle', 12)}${r(108, 30, 44, 9, 'f-good a-growx', d(0.8))}${t(130, 26, '+25 pts', 't-gold', 'middle', 8.5)}
+      ${t(80, 62, 'every picked enchant’s gain', 't-muted', 'middle', 7.5)}${t(80, 73, 'over what is on the item', 't-muted', 'middle', 7.5)}`),
+  // ---- transmutes ----
+  transmute:
+    sv(`<path d="M18,22 h10 v10 l10,18 h-30 l10,-18 z" class="f-panel s-muted1"/><path d="M12,44 h22 l4,6 h-30 z" class="f-good a-fade"/>
+      ${t(23, 64, 'cost 1.2g', 't-muted', 'middle', 7.5)}${arrow(44, 38, 66, 38, 's-muted', 0.3)}${item(70, 33, 'f-gold a-pop', d(0.5))}
+      ${t(75, 64, 'sells 1.8g', 't-muted', 'middle', 7.5)}${arrow(86, 38, 108, 38, 's-gold', 0.8)}${t(132, 42, '+0.6g', 't-good', 'middle', 10)}${t(80, 76, 'per cast, after the AH cut', 't-muted', 'middle', 7.5)}`),
+  transmuteInput:
+    sv(`${r(10, 12, 64, 42, 'f-panel s-muted1')}${t(42, 24, 'Buy', 't-ink', 'middle', 8.5)}${t(42, 36, 'AH price now', 't-muted', 'middle', 7.5)}${coin(42, 46, move(0, -6, 0.2))}
+      ${r(86, 12, 64, 42, 'f-panel s-gold a-fade', d(0.4))}${t(118, 24, 'Own mats', 't-gold', 'middle', 8.5)}${t(118, 36, 'what selling earns', 't-muted', 'middle', 7.5)}${item(113, 42, 'f-blue')}
+      ${t(80, 70, 'the real cost of using them', 't-muted', 'middle', 7.5)}`),
+  transmuteSmelt:
+    sv(`<path d="M12,40 l8,-10 h10 l6,8 -6,8 h-12 z" class="f-muted"/>${t(24, 58, 'ore 4s', 't-ink', 'middle', 8)}${arrow(40, 38, 58, 38, 's-muted', 0.2)}
+      <path d="M68,46 q-6,-10 2,-18 q0,8 6,8 q2,-6 0,-10 q10,8 4,20 z" class="f-orange a-pulse"/>${arrow(84, 38, 102, 38, 's-gold', 0.5)}
+      ${r(106, 32, 26, 10, 'f-grey a-pop', d(0.7))}${t(120, 58, 'bar', 't-ink', 'middle', 8)}${t(80, 74, 'cheaper of bar 6s or ore + smelt', 't-muted', 'middle', 7.5)}`),
+  transmuteDetails: sv(`${pl(
+    priceLine.map(([x, y]) => [x * 0.55 + 4, y * 0.6 + 4] as Pt),
+    's-blue a-draw',
+  )}${t(46, 46, '14-day profit / cast', 't-muted', 'middle', 7.5)}
+      <circle cx="122" cy="24" r="13" class="f-panel s-muted1"/><line x1="122" y1="24" x2="122" y2="15" class="s-ink1"/><line x1="122" y1="24" x2="129" y2="27" class="s-ink1 a-fade"/>
+      ${t(122, 48, 'best hours', 't-muted', 'middle', 7.5)}${r(14, 56, 60, 9, 'f-good a-growx', d(0.5))}${t(80, 64, 'batch 8 · post 1.9g', 't-ink', 'start', 7.5)}`),
+  transmuteRing: sv(
+    `${(['Air', 'Fire', 'Earth', 'Water'] as const)
+      .map((n, i) => {
+        const a = (i * Math.PI) / 2 - Math.PI / 2
+        const x = 80 + Math.cos(a) * 28
+        const y = 36 + Math.sin(a) * 22
+        return `<circle cx="${x}" cy="${y}" r="9" class="${['f-muted', 'f-orange', 'f-good', 'f-blue'][i]} a-pop"${d(0.2 * i)}/>${t(x + (i === 3 ? -13 : 13), y + 3, n, 't-ink', i === 3 ? 'end' : 'start', 7.5)}`
+      })
+      .join(
+        '',
+      )}<circle cx="80" cy="36" r="18" class="s-dash a-fade" fill="none"${d(0.9)}/>${t(80, 39, '↻', 't-gold', 'middle', 9)}${t(80, 77, 'ranked by profit per cast', 't-muted', 'middle', 7.5)}`,
+  ),
+  // ---- watchlist ----
+  watch: sv(`${pl(
+    priceLine.map(([x, y]) => [x * 0.75 + 6, y + 4] as Pt),
+    's-blue a-draw',
+  )}<line x1="8" y1="46" x2="124" y2="46" class="s-dash"/>${t(10, 42, 'target 40s', 't-muted', 'start', 7.5)}
+      <path d="M140,22 q0,-10 8,-10 q8,0 8,10 v8 l3,4 h-22 l3,-4 z" class="f-gold a-pulse"/><circle cx="148" cy="38" r="2.5" class="f-gold"/>
+      ${t(80, 74, 'alert when the price crosses your rule', 't-muted', 'middle', 7.5)}`),
+  // ---- gear (GearQuest) ----
+  gqScore:
+    sv(`${[90, 70, 40, 85, 60].map((v, i) => r(12 + i * 14, 62 - v * 0.44, 10, v * 0.44, 'f-blue a-grow', d(0.12 * i))).join('')}${t(43, 74, 'slots 0–100', 't-muted', 'middle', 7.5)}
+      <line x1="10" y1="${62 - 69 * 0.44}" x2="82" y2="${62 - 69 * 0.44}" class="s-gold a-fade"${d(0.8)}/>${t(122, 36, '69', 't-gold', 'middle', 18)}${t(122, 52, 'average', 't-muted', 'middle', 7.5)}`),
+  gqLongTerm:
+    sv(`${r(10, 16, 140, 10, 'f-line')}${r(10, 16, 140, 10, 'f-good a-growx', ' opacity=".35"')}${t(12, 12, 'within 90% of the best', 't-muted', 'start', 7.5)}
+      ${[0, 1, 2, 3, 4, 5].map((i) => r(14 + i * 22, 36, 18, 10, 'f-gold a-fade', d(0.15 * i))).join('')}${t(80, 58, 'L30 → L35: stays near the top', 't-ink', 'middle', 7.5)}
+      ${t(80, 72, '⏳ 6 levels', 't-gold', 'middle', 9)}`),
+  gqGain:
+    sv(`${t(52, 42, '+42', 't-gold', 'middle', 22)}${t(52, 56, 'addon pts', 't-muted', 'middle', 7.5)}<line x1="96" y1="16" x2="96" y2="60" class="s-muted1"/>
+      ${r(106, 40, 40, 8, 'f-line')}${r(106, 40, 12, 8, 'f-good a-growx', d(0.5))}${t(126, 34, 'GS +3', 't-good', 'middle', 9)}${t(126, 60, 'of 0–100', 't-muted', 'middle', 7.5)}`),
+  gqAh: sv(`${[0, 1, 2].map((i) => item(12, 14 + i * 17, ['f-blue', 'f-good', 'f-muted'][i]) + coin(36, 18.5 + i * 17) + t(46, 22 + i * 17, ['9s', '30s', '2g'][i], 't-muted', 'start', 7.5) + r(76, 14 + i * 17, [60, 42, 14][i], 9, 'f-gold a-growx', d(0.25 * i))).join('')}
+      ${t(80, 74, 'listed now · ranked by gain per gold', 't-muted', 'middle', 7.5)}`),
 }
