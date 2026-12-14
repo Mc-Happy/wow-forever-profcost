@@ -22,7 +22,7 @@ repo, with no commits.
 | 1 – Rust backend | `backend/` (crates `core`, `clients`, `app`); `profcost serve` / `build-static` | ✅ done, matches Python exactly |
 | 2 – CI on Rust | `ci.yml` (fmt, clippy, tests, cargo-deny, differential), `pages.yml` builds Rust | ✅ done, never run on GitHub |
 | 3 – React frontend | `frontend/`; switchover: React at `/`, old page at `/legacy.html` | ✅ done, matches old page exactly |
-| Publish | Create repo, push, secrets, Pages, repo security settings | ⏳ **blocked** – needs a GitHub token in the sandbox + your GitHub login |
+| Publish | Create repo, push, secrets, Pages, repo security settings | ✅ done 2026-12-14 – [repo](https://github.com/Mc-Happy/wow-forever-profcost), [site](https://mc-happy.github.io/wow-forever-profcost/); first Pages deploy green; no characters published (`PROFCOST_CHARACTERS` unset) |
 | 4 – Clean-up | Remove Python + legacy `index.html` after a week of clean Rust Pages runs | ⏳ waits for Publish |
 | Enchant planner | New **Enchants** tab (React + Rust only, no legacy counterpart): armory character → enchants per slot by build weights, AH costs, enchanter prerequisites; new routes `/bnet/character/…`, `/wh/tip/…` | ✅ done 2026-12-01, not pushed |
 | Transmutes | New **Transmutes** tab (React only, no new routes): profit per cast / day / batch for every transmute, buy vs own mats, elemental ring, Philosopher's Stone, shopping list + Auctionator | ✅ done 2026-12-03, not pushed |
@@ -36,30 +36,14 @@ repo, with no commits.
 
 ## Next steps (in order)
 
-### 1. Publish
-1. Give the sandbox a GitHub token (run on the host):
-   `sbx secret set github --sandbox prof-train-cost-est -t "$(gh auth token)"`
-2. Tell Claude your GitHub login, so commits use your noreply email `<id>+<login>@users.noreply.github.com`
-   (not your personal email).
-3. Before the first commit:
-   - Run a secret scan on the staged tree.
-   - Review `git status`. Only code, config.example, docs, LICENSE and workflows should be included. Never
-     `config.json`, `cache/`, `*_state.json` or `fixtures/data/`.
-4. `gh repo create wow-forever-profcost --public --source . --push`
-5. Repo settings:
-   - Pages → Source: GitHub Actions.
-   - Actions secrets: `UNDERMINE_API_KEY`, `BNET_CLIENT_ID`, `BNET_CLIENT_SECRET`.
-   - Actions variable `PROFCOST_CHARACTERS` (e.g. `Mirelle Hartwood`) – characters snapshotted for the Enchants tab
-     (they become public on the site).
-   - Secret scanning + push protection.
-   - Branch protection on `main`.
-   - Workflow permissions read-only.
-   - Require approval for outside-contributor workflows.
-   - 2FA on your account.
-6. Run the Pages workflow manually (`workflow_dispatch`).
-7. Check the site in a browser: every tab works, and the console shows no CSP violations (Wowhead tooltips have not
-   been tested under the CSP yet).
-8. Confirm the next hourly run restores the Actions cache.
+### 1. Publish – done 2026-12-14
+- Repo `Mc-Happy/wow-forever-profcost` (public); history authored with the GitHub noreply address.
+- Secrets `UNDERMINE_API_KEY`, `BNET_CLIENT_ID`, `BNET_CLIENT_SECRET`; Pages source = Actions; default workflow permissions
+  read-only; secret scanning + push protection; outside-contributor workflow approval; ruleset on `main` (no deletion,
+  no force-push).
+- Verified on a local subpath copy: every tab, no CSP violations, Wowhead tooltips work.
+- Still to check: the live site in a browser, and that the next hourly run restores the Actions cache.
+- To publish characters later: set the Actions variable `PROFCOST_CHARACTERS` (their profiles become public).
 
 ### 2. Phase 4 – clean-up (about one week after the first clean Pages runs)
 - Remove `proxy.py`, `build_static.py`, `market.py`, `tracker.py`, `auction_tracker.py`, `bnet.py` and the legacy
