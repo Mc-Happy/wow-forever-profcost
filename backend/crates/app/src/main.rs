@@ -8,6 +8,7 @@ mod app;
 mod build_static;
 mod collectors;
 mod routes;
+mod seed;
 mod unlisted;
 mod watch;
 
@@ -64,6 +65,19 @@ enum Cmd {
         /// Seconds this run may spend on history backfill + Wowhead prefetch
         #[arg(long, env = "BUILD_FETCH_BUDGET_S", default_value_t = 1200.0)]
         budget: f64,
+    },
+    /// Export the local history (state files only, personal parts removed) as an encrypted seed for the Pages cache
+    ExportSeed {
+        #[arg(long, default_value = "seed.bin")]
+        out: PathBuf,
+        /// Where the one-time 64-hex key is written (mode 0600; never printed)
+        #[arg(long, default_value = "seed.key")]
+        key_file: PathBuf,
+    },
+    /// Decrypt a seed (key in STATE_SEED_KEY) into the data dir - used by .github/workflows/seed-state.yml
+    ImportSeed {
+        #[arg(long = "in")]
+        input: PathBuf,
     },
     /// Dev: replay the URLs of a golden routes.jsonl and print the responses in the same format
     #[command(hide = true)]
@@ -123,6 +137,13 @@ async fn main() -> anyhow::Result<()> {
     }
     let root = cli.root.canonicalize().with_context(|| format!("--root {}", cli.root.display()))?;
     let data_dir = cli.data_dir.unwrap_or_else(|| profcost_clients::Config::data_dir(&root));
+    if let Cmd::ImportSeed { input } = &cli.cmd {
+        // no config needed (the seed workflow has no API keys)
+        let key = std::env::var("STATE_SEED_KEY").context("STATE_SEED_KEY is not set")?;
+        let names = seed::import(input, &key, &data_dir)?;
+        tracing::info!("seed: wrote {} state files", names.len());
+        return Ok(());
+    }
     let cfg = profcost_clients::Config::load(&data_dir)?;
     let web = Some(cli.web.clone().unwrap_or_else(|| root.join("frontend").join("dist")));
     match cli.cmd {
@@ -173,6 +194,8 @@ async fn main() -> anyhow::Result<()> {
                 writeln!(stdout, "{rec}")?;
             }
         }
+        Cmd::ExportSeed { out, key_file } => seed::export(&cfg, &out, &key_file)?,
+        Cmd::ImportSeed { .. } => unreachable!("handled before the config is loaded"),
         Cmd::BuildStatic { out, no_collect, budget } => {
             let app = app::App::new(cfg, root, web, cli.offline);
             build_static::run(&app, &out, no_collect, budget).await?;

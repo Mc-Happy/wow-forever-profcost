@@ -150,6 +150,23 @@ One-time repo setup:
 
 Notes:
 - GitHub disables scheduled workflows after 60 days without repo activity; re-enable them in the Actions tab.
+
+### Seeding the Pages history from a local collector
+
+The Actions cache starts empty for a new repository. To give the site the history a local `profcost serve` has
+collected:
+
+1. Run `profcost export-seed --out /tmp/seed/seed.bin --key-file /tmp/seed/seed.key`.
+   - It exports only the per-house `tracker_state`, `market_state` and `bnet_state` files.
+   - It removes items only your watchlist added, the items your browser tabs requested, and the last raw snapshot.
+   - It refuses to write if a secret, a character name or a personal marker is found.
+   - It encrypts the export with a one-time key. The key is written to a 0600 file and never printed.
+2. Run `gh secret set STATE_SEED_KEY < /tmp/seed/seed.key`.
+3. Run `gh release create seed-state --draft --title seed /tmp/seed/seed.bin`. Drafts are visible only to repo writers.
+4. Run the **Seed collector state** workflow. It imports the seed into the newest `state-` cache entry and deletes the
+   draft.
+5. Then run **Build & deploy site**.
+6. Delete the secret and the local files: `gh secret delete STATE_SEED_KEY` and `shred -u /tmp/seed/*`.
 - Actions caches nobody uses for 7 days are evicted, so history restarts if runs stop for a week.
 - The workflow uses the same Undermine API point budget as a local `profcost serve` running with the same key.
 

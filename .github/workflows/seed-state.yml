@@ -1,0 +1,86 @@
+# One-off: seed the Pages build's collector state with history collected locally (`profcost export-seed`).
+# The seed is an AES-256-GCM encrypted file uploaded as the asset of a DRAFT release named `seed-state` (drafts are
+# visible only to repo writers), with its one-time key in the secret STATE_SEED_KEY. This job restores the current
+# Actions state (keeps the Wowhead cache), overwrites only the allow-listed state files, saves it as the newest
+# `state-` cache entry and deletes the draft release. Without a draft release and the key it does nothing.
+name: Seed collector state
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages                # never alongside a Pages build (they share the state)
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write         # read and delete the draft release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: cargo-release-${{ hashFiles('backend/Cargo.lock', 'backend/rust-toolchain.toml') }}
+          restore-keys: cargo-release-
+
+      - name: Build backend
+        working-directory: backend
+        run: cargo build --release --locked
+
+      # same paths as pages.yml (the cache version depends on them)
+      - name: Restore collector state
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            tracker_state.json
+            market_state.json
+            bnet_state.json
+            *_state.*.json
+            cache
+          key: state-seed-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Download the seed (draft release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/seed"
+          gh release download seed-state --repo "$GITHUB_REPOSITORY" --pattern seed.bin --dir "$RUNNER_TEMP/seed"
+
+      - name: Import
+        env:
+          STATE_SEED_KEY: ${{ secrets.STATE_SEED_KEY }}
+          RUST_LOG: info
+        run: |
+          mkdir -p cache
+          backend/target/release/profcost --root . import-seed --in "$RUNNER_TEMP/seed/seed.bin"
+          rm -f "$RUNNER_TEMP/seed/seed.bin"
+
+      - name: Save collector state
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            tracker_state.json
+            market_state.json
+            bnet_state.json
+            *_state.*.json
+            cache
+          key: state-seed-${{ github.run_id }}
+
+      - name: Delete the draft release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete seed-state --repo "$GITHUB_REPOSITORY" --yes || true
