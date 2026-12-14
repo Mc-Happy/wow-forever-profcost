@@ -7,6 +7,11 @@ import { derive, open, type SealedFile } from './unlisted'
 export const UNLISTED_MISS =
   'Not found on this site. Characters here are unlisted: type the exact name and surname. For any character, run the app locally (profcost serve).'
 
+interface SealedExtras {
+  item?: Record<string, unknown>
+  tip?: Record<string, unknown>
+}
+
 export class HttpError extends Error {
   readonly status: number
   constructor(message: string, status: number) {
@@ -110,6 +115,8 @@ export class StaticSource implements DataSource {
   private readonly read: FileReader
   private readonly texts = new Map<string, Promise<string | null>>()
   private manifest: Promise<ManifestSets> | null = null
+  /** item infos / tooltip texts that arrived inside an unlisted character's file (`_extras`), as JSON text */
+  private readonly sealedExtras = new Map<string, string>()
   /** set once the site was rebuilt while the page was open: later reads revalidate */
   private fresh = false
 
@@ -193,16 +200,20 @@ export class StaticSource implements DataSource {
     }
     if ((r = p.match(/^\/wh\/(item|spell)\/(\d+)$/))) {
       const kind = r[1] as 'item' | 'spell'
+      const sealed = this.sealedExtras.get(`item:${r[2]}`)
+      if (kind === 'item' && sealed && !m.sets.item.has(Number(r[2]))) return JSON.parse(sealed) as unknown
       if (!m.sets[kind].has(Number(r[2]))) throw miss()
       return this.file(`wh/${kind}/${r[2]}.json`)
     }
     if ((r = p.match(/^\/wh\/tip\/(spell|item)\/(\d+)$/))) {
+      const sealed = this.sealedExtras.get(`tip:${r[1]}:${r[2]}`)
+      if (sealed && !m.sets.tip.has(`${r[1]}:${r[2]}`)) return JSON.parse(sealed) as unknown
       if (!m.sets.tip.has(`${r[1]}:${r[2]}`)) throw miss()
       return this.file(`wh/tip/${r[1]}/${r[2]}.json`)
     }
     if ((r = p.match(/^\/bnet\/character\/([^/]+)$/))) {
       // unlisted: the file is named and encrypted by the name (see api/unlisted.ts); no list exists to check against
-      const d = await derive(decodeURIComponent(r[1]).toLowerCase())
+      const d = await derive(decodeURIComponent(r[1]).trim().toLowerCase().replace(/\s+/g, '-'))
       let sealed: SealedFile
       try {
         sealed = await this.file<SealedFile>(`bnet/c/${d.id}.json`)
@@ -210,7 +221,14 @@ export class StaticSource implements DataSource {
         if (e instanceof HttpError && e.status === 404) throw new HttpError(UNLISTED_MISS, 404)
         throw e
       }
-      return JSON.parse(await open(d, sealed)) as unknown
+      const bundle = JSON.parse(await open(d, sealed)) as { _extras?: SealedExtras }
+      // the character's gear infos and tooltips travel inside its file (the open site does not list anyone's gear)
+      for (const [id, v] of Object.entries(bundle._extras?.item ?? {}))
+        this.sealedExtras.set(`item:${id}`, JSON.stringify(v))
+      for (const [k, v] of Object.entries(bundle._extras?.tip ?? {}))
+        this.sealedExtras.set(`tip:${k}`, JSON.stringify(v))
+      delete bundle._extras
+      return bundle
     }
     // per auction house: the primary house at the top level, others under h/<key>/ with their own manifest sets
     const ah = q.get('ah')

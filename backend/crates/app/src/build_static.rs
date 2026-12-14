@@ -46,9 +46,9 @@ fn character_key(slug: &str) -> String {
     format!("bnet:character:{slug}")
 }
 
-/// Tooltips the Enchants tab reads: enchant spells, likely enchant items, and the configured characters' gear and
-/// current enchant items.
-pub fn tip_keys(app: &App, wh: &Wowhead) -> BTreeSet<(&'static str, i64)> {
+/// Tooltips the Enchants tab reads: enchant spells and likely enchant items (the characters' own gear tooltips are
+/// sealed into their files, see `character_bundle`).
+pub fn tip_keys(wh: &Wowhead) -> BTreeSet<(&'static str, i64)> {
     let mut out = BTreeSet::new();
     for ((ep, skill, guide), body) in wh {
         if ep != "catalog" || guide.is_some() || !ENCHANT_PROFS.contains(skill) {
@@ -74,21 +74,46 @@ pub fn tip_keys(app: &App, wh: &Wowhead) -> BTreeSet<(&'static str, i64)> {
             }
         }
     }
-    for slug in &app.cfg.characters {
-        let Some(hit) = app.cache.get(&character_key(slug), FOREVER) else { continue };
-        let Ok(v) = serde_json::from_slice::<Value>(&hit.body) else { continue };
-        for it in v["equipment"]["equipped_items"].as_array().into_iter().flatten() {
-            if let Some(id) = it["item"]["id"].as_i64() {
-                out.insert(("item", id));
-            }
-            for e in it["enchantments"].as_array().into_iter().flatten() {
-                if let Some(id) = e["source_item"]["id"].as_i64() {
-                    out.insert(("item", id));
-                }
+    out
+}
+
+/// A character's worn items and the items its current enchants come from (from the cached profile). Their infos and
+/// tooltips travel inside the character's encrypted file, so the open site does not reveal anyone's gear set.
+fn character_gear(app: &App, slug: &str) -> BTreeSet<i64> {
+    let mut out = BTreeSet::new();
+    let Some(hit) = app.cache.get(&character_key(slug), FOREVER) else { return out };
+    let Ok(v) = serde_json::from_slice::<Value>(&hit.body) else { return out };
+    for it in v["equipment"]["equipped_items"].as_array().into_iter().flatten() {
+        if let Some(id) = it["item"]["id"].as_i64() {
+            out.insert(id);
+        }
+        for e in it["enchantments"].as_array().into_iter().flatten() {
+            if let Some(id) = e["source_item"]["id"].as_i64() {
+                out.insert(id);
             }
         }
     }
     out
+}
+
+/// The character bundle plus `_extras` (item infos and tooltip texts of its gear) as sealed into `bnet/c/{id}.json`.
+fn character_bundle(app: &App, slug: &str, body: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let mut v: Value = serde_json::from_slice(body)?;
+    let (mut items, mut tips) = (serde_json::Map::new(), serde_json::Map::new());
+    for id in character_gear(app, slug) {
+        if let Some(hit) = app.cache.get(&format!("item2:{id}"), FOREVER)
+            && let Ok(j) = serde_json::from_slice::<Value>(&hit.body)
+        {
+            items.insert(id.to_string(), j);
+        }
+        if let Some(hit) = app.cache.get(&format!("tip:item:{id}"), FOREVER)
+            && let Ok(j) = serde_json::from_slice::<Value>(&hit.body)
+        {
+            tips.insert(format!("item:{id}"), j);
+        }
+    }
+    v["_extras"] = json!({"item": items, "tip": tips});
+    Ok(serde_json::to_vec(&v)?)
 }
 
 /// Fetch the configured characters (cached 30 min by the route) so the snapshot has them.
@@ -379,7 +404,8 @@ async fn build_site(app: &App, out: &Path, wh: &Wowhead, html: &str, items: &[i6
     for slug in &app.cfg.characters {
         if let Some(hit) = app.cache.get(&character_key(slug), FOREVER) {
             let (id, key) = crate::unlisted::derive(slug);
-            let sealed = crate::unlisted::seal(&id, &key, &hit.body, crate::unlisted::random_nonce()?);
+            let bundle = character_bundle(app, slug, &hit.body)?;
+            let sealed = crate::unlisted::seal(&id, &key, &bundle, crate::unlisted::random_nonce()?);
             s.write_bytes(&format!("bnet/c/{id}.json"), &serde_json::to_vec(&sealed)?)?;
             n_chars += 1;
         }
@@ -387,7 +413,7 @@ async fn build_site(app: &App, out: &Path, wh: &Wowhead, html: &str, items: &[i6
     tracing::info!("{n_chars} of {} unlisted characters published", app.cfg.characters.len());
     // tooltip texts (manifest key only when present, so older layouts stay identical)
     let mut tips = Vec::new();
-    for (k, i) in tip_keys(app, wh) {
+    for (k, i) in tip_keys(wh) {
         if let Some(hit) = app.cache.get(&format!("tip:{k}:{i}"), FOREVER) {
             s.write_bytes(&format!("wh/tip/{k}/{i}.json"), &hit.body)?;
             tips.push(json!(format!("{k}:{i}")));
@@ -579,9 +605,13 @@ pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyh
     tracing::info!("{} items, {} recipes referenced", items.len(), spells.len());
     if !no_collect {
         fetch_characters(app).await;
+        // the characters' gear first (few items), so the budget never starves the paper-doll icons
+        let gear: BTreeSet<i64> = app.cfg.characters.iter().flat_map(|s| character_gear(app, s)).collect();
+        prefetch(app, "item", &gear.iter().copied().collect::<Vec<_>>(), deadline).await;
+        prefetch_tips(app, &gear.iter().map(|&i| ("item", i)).collect(), deadline).await;
         prefetch(app, "item", &items, deadline).await;
         prefetch(app, "spell", &spells, deadline).await;
-        prefetch_tips(app, &tip_keys(app, &wh), deadline).await;
+        prefetch_tips(app, &tip_keys(&wh), deadline).await;
         app.save_all();
         let n = app.cache.prune(CACHE_MAX_AGE);
         if n > 0 {
