@@ -157,6 +157,8 @@ describe('enchant effects', () => {
     expect(parseDisplay('Enchanted: Scope (+5 Damage)', true).stats).toEqual({ rangedDmg: 5 })
     expect(parseDisplay('Enchanted: +3 Weapon Damage').stats).toEqual({ meleeDmg: 3 })
     expect(parseDisplay('Enchanted: +2 All Stats').stats.agi).toBe(2)
+    // Forever's own wording ("Enchant Chest - Stats")
+    expect(parseDisplay('Enchanted: All Stats +3').stats).toEqual({ agi: 3, str: 3, sta: 3, int: 3, spi: 3 })
   })
 })
 

@@ -134,9 +134,9 @@ const n = (s: string | undefined) => Number(s)
 /** Ordered: the specific phrasings first; every match is blanked out so later rules can't count it twice. */
 const RULES: Rule[] = [
   [
-    /\+?(\d+) (?:to )?all stats/g,
+    /(?:\+?(\d+) (?:to )?all stats|all stats \+(\d+))/g,
     (m, add) => {
-      for (const k of ['agi', 'str', 'sta', 'int', 'spi'] as StatKey[]) add(k, n(m[1]))
+      for (const k of ['agi', 'str', 'sta', 'int', 'spi'] as StatKey[]) add(k, n(m[1] ?? m[2]))
     },
   ],
   [/resistance to all schools of magic by (\d+)/g, (m, add) => add('resistAll', n(m[1]))],
