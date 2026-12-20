@@ -369,7 +369,7 @@ const ROLLABLE = new Set([
 ])
 
 /**
- * Stats of armory display strings ("+7 Agility", "+11 Spell Damage", "+33 Spell Healing") – how a random-enchantment
+ * Stats of armory display strings ("+7 Agility", "+11 Spell Damage", "+27 Frost Damage", "+33 Spell Healing") – how a random-enchantment
  * item's roll is known. Hit and crit lines are left out: the armory scales them differently from the game.
  */
 export function armoryStats(lines: string[]): Record<string, number> {
@@ -387,7 +387,7 @@ export function armoryStats(lines: string[]): Record<string, number> {
       add('heal', v)
     } else if (what === 'spell damage') add('damageDone', v)
     else if (what === 'spell healing' || what === 'healing') add('heal', v)
-    else if ((x = /^(fire|frost|shadow|nature|arcane|holy) spell (?:damage|power)$/.exec(what))) add(SCHOOL[x[1]], v)
+    else if ((x = /^(fire|frost|shadow|nature|arcane|holy) (?:spell )?(?:damage|power)$/.exec(what))) add(SCHOOL[x[1]], v)
     else if (what === 'attack power') add('ap', v)
     else if (what === 'ranged attack power') add('rap', v)
     else if (/^(fire|frost|shadow|nature|arcane) resistance$/.test(what)) add('resist', v)
@@ -491,6 +491,18 @@ export function span(rows: GqPick[], slot: string): { min: number; max: number }
   return { min, max }
 }
 
+/**
+ * Span of the slot's list as the addon's index uses it (`GQ.Log:GetSlotRankList(…, scoredOnly)`): rows whose item
+ * needs a higher level than the character's are left out.
+ */
+export function scoredSpan(c: Ctx, slot: string, level = c.level): { min: number; max: number } | null {
+  const rows = band(c, slot, level).filter((p) => {
+    const req = c.d.facts.get(p.id)?.reqLevel ?? 0
+    return !(req > 1 && req > level)
+  })
+  return span(rows, slot)
+}
+
 /** 0–100: where a score sits between the worst and the best of the list. */
 export function gqIndex(score: number, s: { min: number; max: number } | null): number {
   return Math.round(gqIndexRaw(score, s))
@@ -512,6 +524,8 @@ export interface WornScore {
   source: ScoreSource
   /** rank in the slot's list at the character's level, when it is there */
   rank: number | null
+  /** list scores: the item's own stats score (the addon's fallback when the list score indexes 0) */
+  alt?: number
 }
 
 /** Item ids worn that the addon has no stats for (their score needs the Wowhead tooltip). */
@@ -519,16 +533,8 @@ export function needsTooltip(char: Character, d: GqData): number[] {
   return char.gear.filter((g) => GQ_SLOT[g.slot] && !d.itemStats.has(g.id)).map((g) => g.id)
 }
 
-/** Score of a worn item in its slot. `tips`: Wowhead tooltip texts of items the addon lacks. */
-export function wornScore(c: Ctx, g: Gear, tips: Map<number, string>): WornScore {
-  const slot = GQ_SLOT[g.slot]
-  const now = band(c, slot)
-  const at = now.find((p) => p.id === g.id && !p.suffix)
-  const rank = now.find((p) => p.id === g.id)?.rank ?? null
-  if (at) return { score: at.score, source: 'list', rank }
-  // same item in another level band (a fixed item scores the same at every level)
-  const other = rowsOf(c.d, c.spec.id, c.faction, slot).find((p) => p.id === g.id && !p.suffix)
-  if (other) return { score: other.score, source: 'list', rank }
+/** Score of a worn item from its stats (with the worn roll), else its Wowhead tooltip; null when neither is known. */
+function statsScore(c: Ctx, g: Gear, slot: string, tips: Map<number, string>): WornScore | null {
   const base = c.d.itemStats.get(g.id)
   if (base) {
     let stats = base.stats
@@ -544,11 +550,47 @@ export function wornScore(c: Ctx, g: Gear, tips: Map<number, string>): WornScore
         for (const [k, v] of Object.entries(worn)) if (!(k in base.stats)) stats[k] = v
       }
     }
-    return { score: itemScore({ ...base, stats }, slot, c.spec), source: 'stats', rank }
+    return { score: itemScore({ ...base, stats }, slot, c.spec), source: 'stats', rank: null }
   }
   const tip = tips.get(g.id)
-  if (tip) return { score: itemScore(tooltipItemStats(tip), slot, c.spec), source: 'tooltip', rank }
+  if (tip) return { score: itemScore(tooltipItemStats(tip), slot, c.spec), source: 'tooltip', rank: null }
+  return null
+}
+
+/**
+ * Score of a worn item in its slot, in the addon's order (`GQ.Data:WornSlotIndex`): the list row of the worn suffix
+ * (a ranged suffix is stored at the top of its range, so a lower roll scores what it is), else the item's plain list
+ * row, else its stats. `alt`: the stats score next to a list score – the addon falls back to it when the list score
+ * indexes 0. `tips`: Wowhead tooltip texts of items the addon lacks.
+ */
+export function wornScore(c: Ctx, g: Gear, tips: Map<number, string>): WornScore {
+  const slot = GQ_SLOT[g.slot]
+  const now = band(c, slot)
+  const rank = now.find((p) => p.id === g.id)?.rank ?? null
+  const own = statsScore(c, g, slot, tips)
+  const alt = own && own.score > 0 ? own.score : undefined
+  const suffixed = now
+    .filter((p) => p.id === g.id && p.suffix && g.name.toLowerCase().endsWith(' ' + p.suffix.toLowerCase()))
+    .sort((a, b) => a.rank - b.rank || b.score - a.score)[0]
+  if (suffixed) {
+    let score = suffixed.score
+    if (suffixed.suffixRange && /\d+-\d+/.test(suffixed.suffixRange) && alt !== undefined && alt < score) score = alt
+    return { score, source: 'list', rank: suffixed.rank, alt }
+  }
+  // same item in another level band (a fixed item scores the same at every level)
+  const plain =
+    now.find((p) => p.id === g.id && !p.suffix) ??
+    rowsOf(c.d, c.spec.id, c.faction, slot).find((p) => p.id === g.id && !p.suffix)
+  if (plain) return { score: plain.score, source: 'list', rank, alt }
+  if (own) return { ...own, rank }
   return { score: 0, source: 'none', rank }
+}
+
+/** A worn item's index: its score's, or – when that rounds to 0 – its stats score's (as the addon does). */
+function wornIndexRaw(w: WornScore, s: { min: number; max: number } | null): number {
+  const raw = w.score > 0 ? gqIndexRaw(w.score, s) : 0
+  if (Math.round(raw) > 0 || w.alt === undefined) return raw
+  return gqIndexRaw(w.alt, s)
 }
 
 /** Two-handers compete with a one-hand + off-hand pair for these classes (the addon's rule). */
@@ -636,7 +678,7 @@ export function gearScore(c: Ctx, char: Character, tips: Map<number, string>): G
       rows.push({ slot, gqSlot, gear: shown, index: loadoutIndex, raw, worn, loadout: true })
       continue
     }
-    const raw = g && worn && worn.source !== 'none' ? gqIndexRaw(worn.score, span(list, gqSlot)) : 0
+    const raw = g && worn && worn.source !== 'none' ? wornIndexRaw(worn, scoredSpan(c, gqSlot)) : 0
     rows.push({ slot, gqSlot, gear: g, index: Math.round(raw), raw, worn, loadout: false })
   }
   const score = rows.length ? rows.reduce((a, r) => a + Math.max(0, r.index), 0) / rows.length : 0
@@ -685,7 +727,7 @@ export function gsGainer(
     } else {
       const rows = gs.rows.filter((r) => r.gqSlot === gqSlot)
       if (!rows.length) return null
-      if (!spans.has(gqSlot)) spans.set(gqSlot, span(band(at, gqSlot), gqSlot))
+      if (!spans.has(gqSlot)) spans.set(gqSlot, scoredSpan(at, gqSlot))
       from = Math.min(...rows.map((r) => r.raw))
       to = gqIndexRaw(score, spans.get(gqSlot)!)
       k = 1
@@ -748,7 +790,7 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
     const scores = worn.map((w) => w.score.score)
     // a pair slot with one piece missing: the empty one is the one to fill
     const baseline = !scores.length || (pairSlot && scores.length < 2) ? 0 : Math.min(...scores)
-    const s = span(list, gqSlot)
+    const s = scoredSpan(at, gqSlot)
     const weapons = gqSlot === 'MainHand' || gqSlot === 'SecondaryHand' ? weaponDeltas(at, char, tips) : null
     const upgrade = (p: GqPick): Upgrade => {
       const w = weapons?.(p)

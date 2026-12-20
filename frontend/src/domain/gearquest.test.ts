@@ -16,6 +16,7 @@ import {
   itemScore,
   readGqData,
   slotUpgrades,
+  scoredSpan,
   span,
   statScore,
   tooltipItemStats,
@@ -33,6 +34,7 @@ GQ.Data.hunterItemFacts = {
     [1003]={name="Test Mail",quality=3,ilvl=34,reqLevel=40,sourceType="boss_drop",instructions="Drops from a boss."},
     [2001]={name="Ring A",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
     [2002]={name="Ring B",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
+    [5001]={name="Hood of Frost",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
     [2003]={name="Ring C",quality=2,ilvl=30,reqLevel=25,sourceType="world_drop",instructions="World drop."},
     [3001]={name="Big Axe",quality=3,ilvl=30,reqLevel=25,sourceType="boss_drop",instructions="Drops."},
     [3002]={name="Small Sword",quality=2,ilvl=30,reqLevel=25,sourceType="vendor",instructions="Bought."},
@@ -56,6 +58,10 @@ GQ.Data.hunterPicks = {
     {3002,"SecondaryHand",30,40,1,"marksmanship","Alliance",8,hand="one",route="twohand"},
     {3003,"SecondaryHand",30,40,2,"marksmanship","Alliance",7,hand="one",route="twohand"},
     {1001,"Chest",41,50,1,"marksmanship","Alliance",14.5},
+    {5001,"Head",20,29,1,"marksmanship","Alliance",17.17,suffix="of Frozen Wrath",suffixChance=5,suffixRange="+18-20 spFrost"},
+    {5002,"Head",20,29,2,"marksmanship","Alliance",10},
+    {5003,"Head",20,29,3,"marksmanship","Alliance",2},
+    {5004,"Head",20,29,4,"marksmanship","Alliance",2.1},
     {4003,"Legs",35,36,1,"marksmanship","Alliance",12},
     {4001,"Legs",35,36,2,"marksmanship","Alliance",5},
     {4002,"Legs",37,46,1,"marksmanship","Alliance",15},
@@ -73,6 +79,8 @@ GQ.Data.itemStats = {
     [2001]={agi=5,ap=15,sta=5,ilvl=30},
     [3002]={dps=10,spd=2,ilvl=30},
     [2004]={ilvl=30},
+    [5001]={armor=40,kind="Cloth",ilvl=30},
+    [5003]={armor=400,kind="Cloth",ilvl=30},
 }
 GQ.Data.itemRolls = {
     [1004]={{n="of the Falcon",c=10,r="+5 Agility, +5 Intellect",agi=5,int=5}},
@@ -85,7 +93,7 @@ GQ.ScoringWeights = {
             label = "Marksmanship",
             dpsWeight = 0.05,
             dpsWeightRanged = 14,
-            weights = { agi = 1, ap = 0.38, sta = 0.1, armor = 0.005, hit = 11.75, crit = 11.9, int = 0.4, resist = 0.02 },
+            weights = { spFrost = 1, agi = 1, ap = 0.38, sta = 0.1, armor = 0.005, hit = 11.75, crit = 11.9, int = 0.4, resist = 0.02 },
         },
         levelling_1_9 = { label = "Levels 1-9", dpsWeight = 6, weights = { agi = 1 } },
     },
@@ -149,7 +157,7 @@ const ctx = (c: Character): Ctx => ({ d, spec: gqSpecFor(c, d), faction: 'Allian
 describe('reading the tables', () => {
   it('reads picks, facts, item stats and spec weights', () => {
     expect(d.cls).toBe('HUNTER')
-    expect(d.picks).toHaveLength(19)
+    expect(d.picks).toHaveLength(23)
     expect(d.picks[6]).toMatchObject({ id: 2003, suffix: 'of Testing', suffixChance: 5 })
     expect(d.facts.get(1001)).toMatchObject({ name: 'Test Vest', sourceType: 'vendor', zone: 'Zone A' })
     expect(d.itemStats.get(1001)).toEqual({ stats: { agi: 14, armor: 100 }, dps: 0, spd: 0, ilvl: 30, kind: 'Leather' })
@@ -202,7 +210,7 @@ describe('scoring', () => {
 
   it('scores worn items: list score, item stats with the worn roll, tooltip, nothing', () => {
     const c = ctx(char([]))
-    expect(wornScore(c, gear('CHEST', 1001), new Map())).toEqual({ score: 14.5, source: 'list', rank: 2 })
+    expect(wornScore(c, gear('CHEST', 1001), new Map())).toMatchObject({ score: 14.5, source: 'list', rank: 2 })
     // random enchantment: the armory's primaries (base 5 agi + the roll) replace the base primaries
     const rolled = wornScore(c, gear('CHEST', 1004, { stats: ['+10 Agility', '+5 Intellect'] }), new Map())
     expect(rolled.source).toBe('stats')
@@ -213,6 +221,33 @@ describe('scoring', () => {
     const tip = wornScore(c, gear('CHEST', 9999), new Map([[9999, 'X\nLeather\n+10 Agility']]))
     expect(tip).toEqual({ score: 9.5, source: 'tooltip', rank: null })
     expect(wornScore(c, gear('CHEST', 9998), new Map()).source).toBe('none')
+  })
+
+  it("uses the worn suffix's list row, capped at the actual roll", () => {
+    const c = ctx(char([], { level: 25 }))
+    const hood = (n: number, name = 'Hood of Frost of Frozen Wrath') =>
+      wornScore(c, gear('HEAD', 5001, { name, stats: [`+${n} Frost Damage`] }), new Map())
+    // the top of the range is the list score: (20 frost + 40 armor × 0.005) × 0.85 cloth
+    expect(hood(20)).toMatchObject({ source: 'list', rank: 1 })
+    expect(hood(20).score).toBeCloseTo(17.17)
+    // a lower roll scores what it is: 18 frost + 40 armor × 0.005, cloth 0.85
+    expect(hood(18).score).toBeCloseTo((18 + 0.2) * 0.85)
+    // another suffix of the same item is not this row: scored from its stats
+    expect(hood(18, 'Hood of Frost of the Owl')).toMatchObject({ source: 'stats' })
+  })
+
+  it('an item whose list score indexes 0 falls back to its stats score (as the addon does)', () => {
+    const who = char([gear('HEAD', 5003)], { level: 25 })
+    const c = ctx(who)
+    expect(scoredSpan(c, 'Head')).toEqual({ min: 2, max: 17.17 })
+    // listed at 2 (index 0); its stats: (400 armor × 0.005) × 0.85 cloth = 1.7 → also 0
+    expect(gearScore(c, who, new Map()).rows.find((r) => r.slot === 'HEAD')!.index).toBe(0)
+    // with a better worn roll the stats score lifts it: (9 frost + 2) × 0.85 = 9.35 → (9.35 − 2) / 15.17 = 48
+    const rolled = char([gear('HEAD', 5003, { stats: ['+9 Frost Damage'] })], { level: 25 })
+    const w = wornScore(c, rolled.gear[0], new Map())
+    expect(w).toMatchObject({ score: 2, source: 'list' })
+    expect(w.alt).toBeCloseTo(9.35)
+    expect(gearScore(c, rolled, new Map()).rows.find((r) => r.slot === 'HEAD')!.index).toBe(48)
   })
 })
 
@@ -231,6 +266,8 @@ describe('armory stats', () => {
         '+14 Critical Strike',
       ]),
     ).toEqual({ damageDone: 19, heal: 41, spFrost: 4, agi: 7, mp5: 2, resist: 9 })
+    // the Forever armory writes a school suffix without "Spell"
+    expect(armoryStats(['+27 Frost Damage', '+9 Shadow Damage'])).toEqual({ spFrost: 27, spShadow: 9 })
   })
 })
 
@@ -252,6 +289,13 @@ describe('lists and index', () => {
     expect(span(band(c, 'Finger'), 'Finger')).toEqual({ min: 2, max: 10 })
   })
 
+  it("the index span leaves out items above the character's level (the addon's scored list)", () => {
+    // 1003 needs level 40: listed in the band, not in the span at 35
+    const c = ctx(char([]))
+    expect(scoredSpan(c, 'Chest')).toEqual({ min: 4.5, max: 14.5 })
+    expect(scoredSpan({ ...c, level: 40 }, 'Chest')).toEqual({ min: 4.5, max: 20 })
+  })
+
   it('weapons: a two-hander against the best pair (hunters pair two one-handers)', () => {
     const c = ctx(char([]))
     expect(bestLoadout(c)).toBe(24) // 24 two-hander vs 8 + 7
@@ -269,14 +313,14 @@ describe('gear score', () => {
     ])
     const s = gearScore(ctx(c), c, new Map())
     expect(s.rows.map((r) => [r.slot, r.index])).toEqual([
-      ['CHEST', 65],
+      ['CHEST', 100], // 1003 (20) needs level 40: out of the span at 35, so 14.5 tops it
       ['LEGS', 0], // empty
       ['FINGER_1', 100],
       ['FINGER_2', 100],
       ['MAIN_HAND', 100],
       ['OFF_HAND', 100],
     ])
-    expect(s.score).toBeCloseTo(465 / 6)
+    expect(s.score).toBeCloseTo(500 / 6)
     expect(s.rows[5]).toMatchObject({ loadout: true, gear: { id: 3001 } })
     expect(s.estimated).toBe(0)
   })
