@@ -67,6 +67,7 @@ static WH_ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/wh/item/(\d+)$
 static WH_SPELL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/wh/spell/(\d+)$").expect("re"));
 static WH_TIP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/wh/tip/(spell|item)/(\d+)$").expect("re"));
 static BNET_CHAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/bnet/character/([^/]+)$").expect("re"));
+static BNET_HIST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/bnet/history/([^/]+)$").expect("re"));
 static AH_NOW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/ah/items/(\d+)/now\.json$").expect("re"));
 static AH_HOURLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/ah/items/(\d+)/hourly\.json$").expect("re"));
 
@@ -154,6 +155,9 @@ async fn route_inner(app: &App, h: &House, path: &str, q: &[(String, Vec<String>
     }
     if let Some(m) = BNET_CHAR.captures(path) {
         return Ok(character(app, &m[1], refresh).await);
+    }
+    if let Some(m) = BNET_HIST.captures(path) {
+        return Ok(history(app, &m[1]));
     }
     if path == "/watch/register" {
         // watch keys: 123 (primary house) or 123@neutral
@@ -323,6 +327,7 @@ async fn character(app: &App, raw: &str, refresh: bool) -> Reply {
         Ok(Some(v)) => {
             let body = serde_json::to_vec(&v).expect("json");
             let _ = app.cache.put(&key, &body, 200);
+            record_history(app, &slug, &v);
             Reply::raw(200, body).header("X-Cache", "MISS".to_string()).header("X-Fetched-At", py::iso(clock::now()))
         }
         Ok(None) => {
@@ -330,6 +335,28 @@ async fn character(app: &App, raw: &str, refresh: bool) -> Reply {
         }
         Err(e) => Reply::json(502, &json!({"error": format!("Battle.net: {e}")})),
     }
+}
+
+/// Add a fresh profile to the character history - only for the configured (party) characters, never for lookups.
+fn record_history(app: &App, slug: &str, bundle: &Value) {
+    if !app.cfg.characters.iter().any(|c| c == slug) {
+        return;
+    }
+    if let Err(e) = app.charlog.lock().expect("charlog").record(slug, bundle) {
+        tracing::warn!("character history: {e}");
+    }
+}
+
+/// `/bnet/history/{first-surname}`: a configured character's change log (local server; the static site has it sealed).
+fn history(app: &App, raw: &str) -> Reply {
+    let Some(slug) = profcost_clients::bnet::character_slug(&decode_segment(raw)) else {
+        return Reply::json(400, &json!({"error": "expected a first name and a surname"}));
+    };
+    if !app.cfg.characters.contains(&slug) {
+        return Reply::json(404, &json!({"error": "no history for this character"}));
+    }
+    let log = app.charlog.lock().expect("charlog").log(&slug);
+    Reply::json(200, &serde_json::to_value(log).expect("json"))
 }
 
 /// Cached upstream GET (`Handler.proxy`).

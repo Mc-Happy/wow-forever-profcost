@@ -412,6 +412,10 @@ async fn build_site(app: &App, out: &Path, wh: &Wowhead, html: &str, items: &[i6
             let bundle = character_bundle(app, slug, &hit.body)?;
             let sealed = crate::unlisted::seal(&id, &key, &bundle, crate::unlisted::random_nonce()?);
             s.write_bytes(&format!("bnet/c/{id}.json"), &serde_json::to_vec(&sealed)?)?;
+            // its change log (sealed the same way, AAD "{id}.h"; see history.rs)
+            if let Some((hid, log)) = app.charlog.lock().expect("charlog").sealed(slug) {
+                s.write_bytes(&format!("bnet/c/{hid}.h.json"), &serde_json::to_vec(&log)?)?;
+            }
             n_chars += 1;
         }
     }
@@ -636,6 +640,12 @@ pub async fn run(app: &App, out: &Path, no_collect: bool, budget_s: f64) -> anyh
     }
     built?;
     leak_guard(app, out).await?;
+    // party news of this run (level-ups, new gear …) to Discord, when the CI secret is set
+    if let Ok(url) = std::env::var("DISCORD_WEBHOOK_URL")
+        && !url.trim().is_empty()
+    {
+        crate::history_discord::post_pending(app, url.trim()).await;
+    }
     tracing::info!("done in {:.0} s", clock::now() - start);
     Ok(())
 }

@@ -62,6 +62,7 @@ jobs:
             market_state.json
             bnet_state.json
             *_state.*.json
+            charlog_state.json
             cache
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-
@@ -87,6 +88,8 @@ jobs:
           BNET_CLIENT_SECRET: ${{ secrets.BNET_CLIENT_SECRET }}
           # comma-separated "First Surname" list; published unlisted (encrypted, see backend/crates/app/src/unlisted.rs)
           PROFCOST_CHARACTERS: ${{ secrets.PROFCOST_CHARACTERS }}
+          # optional: party news (level-ups, new gear …) to Discord; secrets are masked in logs and never echoed
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           BUILD_FETCH_BUDGET_S: "1200"
           RUST_LOG: info
         run: backend/target/release/profcost --root . build-static --out site
@@ -100,6 +103,7 @@ jobs:
             market_state.json
             bnet_state.json
             *_state.*.json
+            charlog_state.json
             cache
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
 

@@ -7,6 +7,8 @@
 mod app;
 mod build_static;
 mod collectors;
+mod history;
+mod history_discord;
 mod routes;
 mod seed;
 mod unlisted;

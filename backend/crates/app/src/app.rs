@@ -117,6 +117,8 @@ pub struct App {
     pub spell_ids: Mutex<Vec<i64>>,
     /// Watchlist: Web Push subscribers and `watchItems`.
     pub watch: Mutex<WatchStore>,
+    /// Party character history (sealed per character, see `history.rs`).
+    pub charlog: Mutex<crate::history::CharLog>,
     /// VAPID key pair, loaded or created on first use (only `serve` touches it; never part of the static site).
     vapid: OnceLock<Option<Vapid>>,
 }
@@ -140,6 +142,7 @@ impl App {
             spell_ids: Mutex::new(Vec::new()),
             watch: Mutex::new(WatchStore::new(Some(cfg.state_path("watch_state.json")), cfg.watch_items.clone())),
             vapid: OnceLock::new(),
+            charlog: Mutex::new(crate::history::CharLog::new(Some(cfg.state_path("charlog_state.json")))),
             cfg,
         };
         crate::watch::sync_ids(&app);
@@ -203,6 +206,9 @@ impl App {
         }
         if let Err(e) = self.watch.lock().expect("watch").save() {
             tracing::warn!("saving watch state failed: {e}");
+        }
+        if let Err(e) = self.charlog.lock().expect("charlog").save() {
+            tracing::warn!("saving character history failed: {e}");
         }
     }
 

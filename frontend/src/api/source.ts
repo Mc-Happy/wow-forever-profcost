@@ -230,6 +230,12 @@ export class StaticSource implements DataSource {
       delete bundle._extras
       return bundle
     }
+    if ((r = p.match(/^\/bnet\/history\/([^/]+)$/))) {
+      // the character's change log: sealed like its file, under AAD "{id}.h" (backend history.rs)
+      const d = await derive(decodeURIComponent(r[1]).trim().toLowerCase().replace(/\s+/g, '-'))
+      const sealed = await this.file<SealedFile>(`bnet/c/${d.id}.h.json`)
+      return JSON.parse(await open({ ...d, id: `${d.id}.h` }, sealed)) as unknown
+    }
     // per auction house: the primary house at the top level, others under h/<key>/ with their own manifest sets
     const ah = q.get('ah')
     const hs = ah && ah !== m.houses?.primary ? m.houseSets.get(ah) : null

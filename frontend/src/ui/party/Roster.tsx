@@ -14,6 +14,8 @@ import { MemberAvatar, RoleBadge, savedWeights, usePartyChars } from './shared'
 import { gearScoreWord, GQ_SLOT_LABEL } from '../../domain/gearquest'
 import { useCharGq } from '../../state/gearquest'
 import { IndexBadge } from '../gear/GearTab'
+import { ActivityFeed, PartyProgress, useLastVisit, usePartyHistory } from './Activity'
+import { newSince } from '../../domain/history'
 
 /** The member's GearQuest gear score (loads the class's lists from the addon's GitHub on first use). */
 function GearLine({ c }: { c: Character }) {
@@ -81,7 +83,7 @@ const statsText = (s: Partial<Record<StatKey, number>>) =>
     .map((k) => STAT_LABEL[k as StatKey] ?? k)
     .join(', ')
 
-function MemberCard({ c, active }: { c: Character; active: boolean }) {
+function MemberCard({ c, active, news }: { c: Character; active: boolean; news: number }) {
   const { remove, activate } = useParty()
   const audit = enchantAudit(c, savedWeights(c))
   const crafts = c.professions.filter((p) => !GATHERING.has(p.name) && !SECONDARY.has(p.name))
@@ -99,6 +101,14 @@ function MemberCard({ c, active }: { c: Character; active: boolean }) {
         <div className="mc-id">
           <div className="kicker">
             Level {c.level} · {c.race}
+            {news ? (
+              <span
+                className="tag good mc-news"
+                data-tip-text="Changes since you last opened the roster – see Activity below"
+              >
+                {news} new
+              </span>
+            ) : null}
           </div>
           <h3>
             {c.name} <span className="muted">{c.surname}</span>
@@ -185,6 +195,9 @@ export function Roster() {
   const empty = audits.reduce((a, x) => a + x.lines.filter((l) => l.kind === 'empty').length, 0)
   const wrong = audits.reduce((a, x) => a + x.lines.filter((l) => l.kind === 'wrongStat').length, 0)
   const avgLevel = list.length ? list.reduce((a, c) => a + c.level, 0) / list.length : 0
+  const logs = usePartyHistory(list)
+  const since = useLastVisit()
+  const news = since ? newSince(logs, since) : new Map<string, number>()
   return (
     <div className="party">
       <section className="block panel-head">
@@ -247,7 +260,7 @@ export function Roster() {
       {list.length ? (
         <div className="member-grid">
           {list.map((c) => (
-            <MemberCard key={c.slug} c={c} active={c.slug === active} />
+            <MemberCard key={c.slug} c={c} active={c.slug === active} news={news.get(c.slug) ?? 0} />
           ))}
         </div>
       ) : members.length && loading ? (
@@ -255,6 +268,13 @@ export function Roster() {
       ) : (
         <Empty title="No party yet" hint="Add each member by first name and surname." />
       )}
+
+      {logs.length ? (
+        <div className="party-history">
+          <ActivityFeed logs={logs} since={since} />
+          <PartyProgress logs={logs} />
+        </div>
+      ) : null}
     </div>
   )
 }

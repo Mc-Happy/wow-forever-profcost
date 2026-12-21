@@ -11,6 +11,8 @@ bnet_state.json.tmp
 *_state.*.json
 # watchlist: Web Push subscribers and the server's private VAPID key
 watch_state.json
+# party character history (sealed per character)
+charlog_state.json
 vapid.json
 # static build output (deployed by GitHub Actions, never committed)
 site/

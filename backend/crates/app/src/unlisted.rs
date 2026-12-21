@@ -66,7 +66,7 @@ pub fn random_nonce() -> anyhow::Result<[u8; 12]> {
     Ok(n)
 }
 
-#[cfg(test)]
+/// Decrypt a sealed file (`aad` = the id it was sealed under).
 pub fn open(id: &str, key: &[u8; 32], file: &Value) -> Option<Vec<u8>> {
     let b64 = base64::engine::general_purpose::STANDARD;
     let nonce: [u8; 12] = b64.decode(file["nonce"].as_str()?).ok()?.try_into().ok()?;
