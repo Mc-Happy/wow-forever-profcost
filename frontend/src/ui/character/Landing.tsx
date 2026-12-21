@@ -20,6 +20,7 @@ const PURPOSE: Record<Tab, [string, string]> = {
   partyCrafters: ['Party crafters', 'Who crafts what, and the enchants members can make for each other'],
   partyEnchants: ['Party enchants', "Everyone's enchant plan with one merged shopping list"],
   partyMats: ['Mats & kit', 'Consumables per role and what your gatherers can supply'],
+  partyDungeons: ['Party dungeons', "Where the party's gear upgrades drop, boss by boss, and who each drop is for"],
 }
 
 export function CharacterLanding({ loading }: { loading: boolean }) {

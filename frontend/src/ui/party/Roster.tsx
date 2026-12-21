@@ -16,6 +16,8 @@ import { useCharGq } from '../../state/gearquest'
 import { IndexBadge } from '../gear/GearTab'
 import { ActivityFeed, PartyProgress, useLastVisit, usePartyHistory } from './Activity'
 import { newSince } from '../../domain/history'
+import { rankDungeons } from '../../domain/dungeons'
+import { useDungeonDrops } from './Dungeons'
 
 /** The member's GearQuest gear score (loads the class's lists from the addon's GitHub on first use). */
 function GearLine({ c }: { c: Character }) {
@@ -38,6 +40,31 @@ function GearLine({ c }: { c: Character }) {
       <span className="muted">
         {' '}
         · weakest {weak.map((r) => `${GQ_SLOT_LABEL[r.gqSlot] ?? r.gqSlot} ${r.index}`).join(', ')}
+      </span>
+    </p>
+  )
+}
+
+/** The dungeon with the most gear score for this member (default reach), linking to the Dungeons page. */
+function BestDungeon({ c }: { c: Character }) {
+  const { drops } = useDungeonDrops(c, 2)
+  if (!drops) return null
+  const best = rankDungeons([{ slug: c.slug, level: c.level }], drops, new Map(), { raids: false }).find(
+    (r) => r.gs > 0,
+  )
+  if (!best) return <p className="mc-dungeon small muted">No dungeon upgrades right now</p>
+  return (
+    <p className="mc-dungeon small">
+      <button
+        type="button"
+        className="linkish"
+        data-tip-text="Where this member's gear upgrades drop – open Party dungeons"
+        onClick={() => useApp.getState().set({ tab: 'partyDungeons' })}
+      >
+        Best dungeon: <b>{best.name}</b>
+      </button>{' '}
+      <span className="muted">
+        · +{best.gs.toFixed(1)} GS ({best.slots} upgrade{best.slots === 1 ? '' : 's'})
       </span>
     </p>
   )
@@ -137,6 +164,7 @@ function MemberCard({ c, active, news }: { c: Character; active: boolean; news: 
         ))}
       </ul>
       <GearLine c={c} />
+      <BestDungeon c={c} />
       <div className="mc-enchants">
         <span className={`tag ${pct >= 0.75 ? 'good' : pct >= 0.4 ? 'warn' : 'bad'}`}>
           Enchanted {audit.enchanted}/{audit.slots}

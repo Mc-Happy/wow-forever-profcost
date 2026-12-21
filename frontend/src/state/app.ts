@@ -24,6 +24,7 @@ export type Tab =
   | 'partyCrafters'
   | 'partyEnchants'
   | 'partyMats'
+  | 'partyDungeons'
   | 'gear'
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -40,6 +41,7 @@ export const TABS: { id: Tab; label: string }[] = [
   { id: 'partyCrafters', label: 'Crafters' },
   { id: 'partyEnchants', label: 'Enchants' },
   { id: 'partyMats', label: 'Mats & kit' },
+  { id: 'partyDungeons', label: 'Dungeons' },
 ]
 
 /** Top-level sections; each groups related tools (shown as a pill toggle). */
@@ -54,8 +56,8 @@ export const HUBS: { id: Hub; label: string; blurb: string; tools: Tab[] }[] = [
   {
     id: 'party',
     label: 'Party',
-    blurb: 'Your group: roles, crafters, enchants and supplies',
-    tools: ['party', 'partyCrafters', 'partyEnchants', 'partyMats'],
+    blurb: 'Your group: roles, activity, dungeon upgrades, crafters and supplies',
+    tools: ['party', 'partyDungeons', 'partyCrafters', 'partyEnchants', 'partyMats'],
   },
   {
     id: 'leveling',

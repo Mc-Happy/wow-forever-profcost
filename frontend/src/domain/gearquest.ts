@@ -24,6 +24,8 @@ export const GQ_SHARED_FILES = [
   'ScoringWeights.generated.lua',
   'StatWeights.generated.lua',
 ]
+/** Optional: which items dungeon quests give (Dungeons pill); a missing / changed file just drops that group. */
+export const GQ_INSTANCE_FILE = 'Data.InstanceQuests.generated.lua'
 export const GQ_CLASSES = ['Druid', 'Hunter', 'Mage', 'Paladin', 'Priest', 'Rogue', 'Shaman', 'Warlock', 'Warrior']
 
 /** The tables are not what this reader expects (the addon changed its format, or a file is missing). */
@@ -40,6 +42,8 @@ export interface GqFact {
   sourceType: string
   instructions: string
   zone?: string
+  /** the source is in the open world (not inside an instance) */
+  zoneOpen?: boolean
   npc?: string
   questName?: string
   proc?: string
@@ -95,6 +99,8 @@ export interface GqData {
   itemStats: Map<number, GqItemStats>
   /** items with random enchantments (worn rolls are read from the armory) */
   rolls: Set<number>
+  /** items handed out by dungeon / raid quests (`GQ.Data.instanceReward`; empty when that file is missing) */
+  instanceRewards: Set<number>
 }
 
 /** Raw file texts by file name. */
@@ -157,6 +163,7 @@ function readFact(v: LuaValue): GqFact | null {
     sourceType: str(v.sourceType) ?? 'unsourced',
     instructions: str(v.instructions) ?? '',
     zone: str(v.zone),
+    ...(v.zoneOpen === true ? { zoneOpen: true } : {}),
     npc: str(v.npc),
     questName: str(v.questName),
     proc: str(v.proc),
@@ -252,7 +259,22 @@ export function readGqData(className: string, files: GqFiles, ref: string): GqDa
     })
   }
   if (!specs.size) throw new GqFormatError(`${scoringFile}: no specs for ${cls}`)
-  return { ref, cls, specs, facts, picks, itemStats, rolls }
+  return {
+    ref,
+    cls,
+    specs,
+    facts,
+    picks,
+    itemStats,
+    rolls,
+    instanceRewards: readInstanceRewards(files.get(GQ_INSTANCE_FILE)),
+  }
+}
+
+/** `fill(GQ.Data.instanceReward, { 918, 1264, … })` – a function call, not a table literal, so read the id list. */
+export function readInstanceRewards(src: string | undefined): Set<number> {
+  const m = src?.match(/fill\(\s*GQ\.Data\.instanceReward\s*,\s*\{([\d\s,]*)\}\s*\)/)
+  return new Set(m ? (m[1].match(/\d+/g) ?? []).map(Number) : [])
 }
 
 // ---------------------------------------------------------------- specs and slots

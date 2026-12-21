@@ -1,7 +1,15 @@
 // Loads GearQuest Forever's generated tables straight from the addon author's GitHub repository (the visitor's browser
 // fetches them; nothing is copied onto this site). The text is kept in this browser's IndexedDB: a pinned revision
 // never changes, so it is fetched once; the "latest" branch is re-fetched after a day.
-import { gqFileUrl, GqFormatError, GQ_SHARED_FILES, gqClassFile, readGqData, type GqData } from '../domain/gearquest'
+import {
+  gqFileUrl,
+  GqFormatError,
+  GQ_INSTANCE_FILE,
+  GQ_SHARED_FILES,
+  gqClassFile,
+  readGqData,
+  type GqData,
+} from '../domain/gearquest'
 
 const DB = 'profcost-gearquest'
 const STORE = 'files'
@@ -107,12 +115,19 @@ export function loadGqClass(className: string, ref: string, pinned: boolean, ear
   let p = loaded.get(k)
   if (!p) {
     p = (async () => {
-      const names = [gqClassFile(className), ...(early ? [gqClassFile(className, true)] : []), ...GQ_SHARED_FILES]
+      const names = [
+        gqClassFile(className),
+        ...(early ? [gqClassFile(className, true)] : []),
+        ...GQ_SHARED_FILES,
+        GQ_INSTANCE_FILE,
+      ]
       const texts = await Promise.all(
         names.map((n) =>
           file(ref, n, pinned).catch((e) => {
             // the early file is optional: some classes may not have one
             if (n === gqClassFile(className, true) && e instanceof GqFormatError) return null
+            // dungeon quest rewards are a nice-to-have
+            if (n === GQ_INSTANCE_FILE) return null
             throw e
           }),
         ),
