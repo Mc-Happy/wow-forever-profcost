@@ -10,7 +10,9 @@ import {
   QUEST_BUCKET,
   rankDungeons,
   type DungeonRank,
+  dungeonArt,
   statChips,
+  type DungeonInfo,
   type Drop,
 } from '../../domain/dungeons'
 import { GQ_CURSEFORGE, GQ_PINNED, GQ_REPO, GQ_SLOT_LABEL, slotUpgrades, type GqData } from '../../domain/gearquest'
@@ -113,12 +115,13 @@ function DropTile({
   xs,
   chars,
   best,
-  where = false,
+  where,
 }: {
   xs: Drop[]
   chars: Map<string, Character>
   best: number
-  where?: boolean
+  /** extra line: dungeon · boss (loot check), boss only (a dungeon's section) */
+  where?: 'full' | 'boss'
 }) {
   const x = xs[0]
   const f = x.up.fact
@@ -138,11 +141,7 @@ function DropTile({
           {f?.name ?? `#${x.up.pick.id}`}
         </a>
         <div className="dg-tile-sub">{subline(x)}</div>
-        {where ? (
-          <div className="dg-tile-sub">
-            {x.dungeon} · {x.boss}
-          </div>
-        ) : null}
+        {where ? <div className="dg-tile-where">{where === 'full' ? `${x.dungeon} · ${x.boss}` : x.boss}</div> : null}
       </div>
       {stats.length ? (
         <div className="dg-stats">
@@ -167,7 +166,7 @@ function DropTile({
 }
 
 /** Drops grouped by item (one tile per item, chips for every member it upgrades). */
-function Tiles({ drops, chars, where = false }: { drops: Drop[]; chars: Map<string, Character>; where?: boolean }) {
+function Tiles({ drops, chars, where }: { drops: Drop[]; chars: Map<string, Character>; where?: 'full' | 'boss' }) {
   const items = new Map<number, Drop[]>()
   for (const x of drops) items.set(x.up.pick.id, [...(items.get(x.up.pick.id) ?? []), x])
   const best = Math.max(0, ...drops.map((x) => x.gs))
@@ -180,6 +179,32 @@ function Tiles({ drops, chars, where = false }: { drops: Drop[]; chars: Map<stri
     </ul>
   )
 }
+
+/** The dungeon's journal artwork (Blizzard), or a styled placeholder for Forever's new dungeons. */
+function DungeonArt({ name, raid }: { name: string; raid?: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const src = dungeonArt(name)
+  if (!src || failed)
+    return (
+      <span className={`dg-art none${raid ? ' raid' : ''}`} aria-hidden="true">
+        {name
+          .replace(/^The /, '')
+          .split(/[\s']+/)
+          .filter((w) => /^[A-Z]/.test(w))
+          .slice(0, 2)
+          .map((w) => w[0])
+          .join('')}
+      </span>
+    )
+  return (
+    <img className="dg-art" src={src} alt="" loading="lazy" width={128} height={64} onError={() => setFailed(true)} />
+  )
+}
+
+const levelsText = (r: DungeonRank) =>
+  r.info
+    ? `drops for levels ${r.info.lo === r.info.hi ? r.info.lo : `${r.info.lo}–${r.info.hi}`}${r.info.raid ? ' · raid' : ''}`
+    : ''
 
 function DungeonCard({
   r,
@@ -195,18 +220,13 @@ function DungeonCard({
   return (
     <article className={`dg-card fit-${r.fit}`}>
       <button type="button" className="dg-head" aria-expanded={open} onClick={toggle}>
+        <DungeonArt name={r.name} raid={r.info?.raid} />
         <span className="dg-name">
           <span className="dg-caret" aria-hidden="true">
             {open ? '▾' : '▸'}
           </span>{' '}
           <b>{r.name}</b>
-          {r.info ? (
-            <span className="small muted">
-              {' '}
-              · drops for levels {r.info.lo === r.info.hi ? r.info.lo : `${r.info.lo}–${r.info.hi}`}
-              {r.info.raid ? ' · raid' : ''}
-            </span>
-          ) : null}
+          {r.info ? <span className="small muted"> · {levelsText(r)}</span> : null}
           {r.fit !== 'all' && r.info ? (
             <span className="tag warn small" data-tip-text="Some members are more than 2 levels under its drops">
               {r.fit === 'none' ? 'too high' : 'high for some'}
@@ -253,10 +273,48 @@ function DungeonCard({
   )
 }
 
-function MemberFocus({ drops, c, chars }: { drops: Drop[]; c: Character; chars: Map<string, Character> }) {
+/** One member's upgrades, a section per dungeon (best first): banner, the member's gain, then the items' tiles. */
+function MemberFocus({
+  drops,
+  c,
+  chars,
+  cat,
+  raids,
+}: {
+  drops: Drop[]
+  c: Character
+  chars: Map<string, Character>
+  cat: Map<string, DungeonInfo>
+  raids: boolean
+}) {
   const mine = drops.filter((x) => x.slug === c.slug)
-  if (!mine.length) return <p className="muted">No dungeon upgrades for {c.name} at this reach.</p>
-  return <Tiles drops={mine} chars={chars} where />
+  const ranks = rankDungeons([{ slug: c.slug, level: c.level }], mine, cat, { raids }).filter((r) => r.slots)
+  if (!ranks.length) return <p className="muted">No dungeon upgrades for {c.name} at this reach.</p>
+  return (
+    <div className="dg-list">
+      {ranks.map((r) => (
+        <section key={r.name} className={`dg-card dg-focus-sec fit-${r.fit}`}>
+          <header className="dg-head static">
+            <DungeonArt name={r.name} raid={r.info?.raid} />
+            <span className="dg-name">
+              <b>{r.name}</b>
+              {r.info ? <span className="small muted"> · {levelsText(r)}</span> : null}
+              {r.fit !== 'all' && r.info ? <span className="tag warn small">too high</span> : null}
+            </span>
+            <span className="dg-total">
+              +{r.gs.toFixed(1)} GS{' '}
+              <span className="small muted">
+                · {r.slots} upgrade{r.slots === 1 ? '' : 's'}
+              </span>
+            </span>
+          </header>
+          <div className="dg-body">
+            <Tiles drops={r.bosses.flatMap((b) => b.drops)} chars={chars} where="boss" />
+          </div>
+        </section>
+      ))}
+    </div>
+  )
 }
 
 export function Dungeons() {
@@ -363,7 +421,7 @@ export function Dungeons() {
         <section className="block dg-check">
           <h3>Loot check</h3>
           {checked.length ? (
-            <Tiles drops={checked} chars={chars} where />
+            <Tiles drops={checked} chars={chars} where="full" />
           ) : (
             <p className="muted small">No party member gains from an item named like that (dungeon drops only).</p>
           )}
@@ -389,10 +447,12 @@ export function Dungeons() {
       ) : null}
 
       {focusChar ? (
-        <section className="block">
-          <h3>{focusChar.name}&apos;s dungeon upgrades</h3>
-          <MemberFocus drops={drops} c={focusChar} chars={chars} />
-        </section>
+        <>
+          <h3 className="dg-focus-title" style={{ color: classColor(focusChar.classId) }}>
+            {focusChar.name}&apos;s dungeon upgrades
+          </h3>
+          <MemberFocus drops={drops} c={focusChar} chars={chars} cat={cat} raids={raids} />
+        </>
       ) : ranks.length ? (
         <div className="dg-list">
           {ranks.map((r) => (

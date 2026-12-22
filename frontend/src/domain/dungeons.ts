@@ -252,3 +252,43 @@ export function statChips(s: GqItemStats | undefined, max = 4): string[] {
   for (const [k, v] of rows) out.push(`+${Math.round(v * 10) / 10} ${STAT_LABEL[k]}`)
   return out.slice(0, max)
 }
+
+/**
+ * Blizzard's dungeon journal artwork (600×300, render.worldofwarcraft.com – allowed by the CSP like character renders),
+ * from the retail Game Data API's journal-instance media; Forever's new dungeons have none (styled placeholder).
+ */
+const ART: Record<string, string> = {
+  'Blackfathom Deeps': 'blackfathom-deeps',
+  'Blackrock Depths': 'blackrock-depths',
+  'Blackrock Spire': 'lower-blackrock-spire',
+  'Dire Maul': 'dire-maul---gordok-commons',
+  Gnomeregan: 'gnomeregan',
+  'Hyjal Summit': 'the-battle-for-mount-hyjal',
+  Maraudon: 'maraudon',
+  "Onyxia's Lair": 'onyxias-lair',
+  'Ragefire Chasm': 'ragefire-chasm',
+  'Razorfen Downs': 'razorfen-downs',
+  'Razorfen Kraul': 'razorfen-kraul',
+  'Scarlet Monastery': 'scarlet-monastery',
+  Scholomance: 'scholomance',
+  'Shadowfang Keep': 'shadowfang-keep',
+  Stratholme: 'stratholme---main-gate',
+  'Sunken Temple': 'the-temple-of-atalhakkar',
+  'The Deadmines': 'deadmines',
+  'The Stockade': 'the-stockade',
+  Uldaman: 'uldaman',
+  'Wailing Caverns': 'wailing-caverns',
+  "Zul'Farrak": 'zulfarrak',
+  'Molten Core': 'molten-core',
+  'Blackwing Lair': 'blackwing-lair',
+  "Zul'Gurub": 'zulgurub',
+  "Ruins of Ahn'Qiraj": 'ruins-of-ahnqiraj',
+  "Temple of Ahn'Qiraj": 'temple-of-ahnqiraj',
+  Naxxramas: 'naxxramas',
+}
+
+/** The dungeon's journal image URL, or null (new Forever dungeons, quest bucket). */
+export function dungeonArt(name: string): string | null {
+  const f = ART[name]
+  return f ? `https://render.worldofwarcraft.com/eu/zones/${f}-small.jpg` : null
+}
