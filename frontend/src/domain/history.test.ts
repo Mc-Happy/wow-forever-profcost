@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  agoText,
   byDay,
+  lastOnline,
+  partyRaces,
+  playedDays,
+  totalXp,
+  xpPace,
   charAt,
   etaDays,
   feed,
@@ -83,5 +89,113 @@ describe('history', () => {
     // nothing in the window
     expect(levelPace(log, now + 30 * D)).toBeNull()
     expect([nextMilestone(33), nextMilestone(45), nextMilestone(60)]).toEqual([40, 60, null])
+  })
+
+  it('pulse events: quests merge per day, achievements at their time', () => {
+    const pl: HistLog = {
+      ...log,
+      pulse: [
+        { t: T0 + 3600, lvl: 30, ev: [{ k: 'quests', n: 2, names: ['A', 'B'] }] },
+        {
+          t: T0 + 7200,
+          lvl: 30,
+          ev: [
+            { k: 'quests', n: 1, names: ['C'] },
+            { k: 'achievement', name: 'Explore Duskwood', at: T0 + 5000 },
+          ],
+        },
+        { t: T0 + 2 * D, lvl: 31, ev: [{ k: 'return', days: 4 }] },
+      ],
+    }
+    const f = feed([{ slug: 'a', log: pl }]).filter((x) => x.at === -1)
+    expect(f.map((x) => [x.ev.k, x.t])).toEqual([
+      ['return', T0 + 2 * D],
+      ['quests', T0 + 7200],
+      ['achievement', T0 + 5000],
+    ])
+    expect(f[1].ev).toEqual({ k: 'quests', n: 3, names: ['A', 'B', 'C'] })
+  })
+
+  it('XP pace, played days and last online', () => {
+    expect(totalXp(2, 100)).toBe(500)
+    const now = T0 + 3 * D
+    const pl: HistLog = {
+      ...log,
+      entries: [{ ...log.entries[0], lvl: 30 }],
+      pulse: [
+        { t: T0, lvl: 30, xp: 0, login: T0 - 100 },
+        { t: T0 + 3600, lvl: 30, xp: 20000, login: T0 - 100 },
+        { t: T0 + D, lvl: 30, xp: 40000, login: T0 + D - 50 },
+      ],
+    }
+    // 40k XP over 2 days with XP movement
+    expect(xpPace(pl, now)).toEqual({ perDay: 20000, days: 2 })
+    expect(playedDays(pl, now)).toBe(2)
+    expect(lastOnline(pl)).toBe(T0 + D - 50)
+    // 30 → 31 needs 47,400: 7,400 left at 20k/day = 1 day
+    expect(etaDays(pl, 31, now)).toBe(1)
+    expect([agoText(now - 60, now), agoText(now - 5 * 3600, now), agoText(now - 3 * D, now)]).toEqual([
+      'within the hour',
+      '5 h ago',
+      '3 d ago',
+    ])
+  })
+
+  it('party races: taking the lead and passing members', () => {
+    const mk = (lvls: [number, number][]): HistLog => ({
+      v: 1,
+      seen: T0 + 9 * D,
+      entries: lvls.map(([t, lvl], i) => ({
+        t: T0 + t * D,
+        lvl,
+        spec: [],
+        gear: [],
+        prof: {},
+        ev: i ? [{ k: 'level' as const, from: lvls[i - 1][1], to: lvl }] : [],
+      })),
+    })
+    const logs = [
+      {
+        slug: 'a',
+        log: mk([
+          [0, 40],
+          [2, 41],
+          [4, 42],
+        ]),
+      },
+      {
+        slug: 'b',
+        log: mk([
+          [0, 41],
+          [3, 42],
+        ]),
+      },
+      {
+        slug: 'c',
+        log: mk([
+          [0, 38],
+          [5, 40],
+        ]),
+      },
+    ]
+    const r = partyRaces(logs, (s) => s.toUpperCase())
+    // a ties b at 41 (no lead), b leads at 42, a reaching 42 ties again; c 38 -> 40 passes nobody (a is 42)
+    expect(r.get(`a|${T0 + 2 * D}`)).toBeUndefined()
+    expect(r.get(`b|${T0 + 3 * D}`)).toEqual({ lead: true, passed: [] })
+    expect(r.get(`a|${T0 + 4 * D}`)).toBeUndefined()
+    const r2 = partyRaces(
+      [
+        {
+          slug: 'a',
+          log: mk([
+            [0, 40],
+            [2, 43],
+          ]),
+        },
+        { slug: 'b', log: mk([[0, 41]]) },
+      ],
+      (s) => s.toUpperCase(),
+    )
+    expect(r2.get(`a|${T0 + 2 * D}`)).toEqual({ lead: true, passed: ['B'] })
   })
 })

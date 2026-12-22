@@ -18,21 +18,34 @@ fn item_link((id, name): &(i64, String)) -> String {
     format!("[{name}](<https://www.wowhead.com/forever/item={id}>)")
 }
 
-/// One line per event.
-pub fn line(e: &Event) -> String {
-    match e {
-        Event::Level { to, .. } => format!("reached level **{to}**"),
-        Event::Gear { slot, from, to: Some(to) } => {
+/// One line per event; `None` for events too frequent for the channel (quests, shown on the site only).
+pub fn line(e: &Event) -> Option<String> {
+    Some(match e {
+        Event::Level { to, milestone, .. } => match milestone.as_deref() {
+            Some("mount") => format!("reached level **{to}** 🐎 mount time!"),
+            Some("cap") => format!("reached level **{to}** 🏆 max level!"),
+            _ => format!("reached level **{to}**"),
+        },
+        Event::Gear { slot, from, to: Some(to), epic } => {
             let was = from.as_ref().map_or_else(String::new, |f| format!(" (was {})", f.1));
-            format!("new {}: {}{was}", slot_name(slot), item_link(to))
+            let first = if *epic { " 💜 first epic!" } else { "" };
+            format!("new {}: {}{was}{first}", slot_name(slot), item_link(to))
         }
-        Event::Gear { slot, from: Some(f), to: None } => format!("unequipped {} ({})", slot_name(slot), f.1),
+        Event::Gear { slot, from: Some(f), to: None, .. } => format!("unequipped {} ({})", slot_name(slot), f.1),
         Event::Gear { slot, .. } => format!("changed {}", slot_name(slot)),
         Event::Enchant { slot, item, to } => format!("enchanted {} ({}): {to}", slot_name(slot), item.1),
         Event::Skill { prof, from, to } => format!("{prof} {from} → **{to}**"),
         Event::ProfNew { prof, skill } => format!("learned {prof} ({skill})"),
         Event::Spec { from, to } => format!("switched talents {from} → {to}"),
-    }
+        Event::ProfMax { prof, to, .. } => format!("trained {prof} up to {to}"),
+        Event::ProfLost { prof } => format!("unlearned {prof}"),
+        Event::Rep { faction, to, .. } => format!("{faction}: **{to}**"),
+        Event::Quests { .. } => return None,
+        Event::Mount { name } => format!("new mount: **{name}** 🐎"),
+        Event::Achievement { name, .. } => format!("achievement: **{name}**"),
+        Event::Return { days } => format!("is back after {days} days away 👋"),
+        Event::Hk { to } => format!("{to} honorable kills ⚔"),
+    })
 }
 
 /// The messages for a batch of (character name, events), each under Discord's length limit.
@@ -40,9 +53,13 @@ pub fn messages(batch: &[(String, Vec<Event>)]) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     for (name, evs) in batch {
+        let lines: Vec<String> = evs.iter().filter_map(line).collect();
+        if lines.is_empty() {
+            continue;
+        }
         let mut block = format!("**{name}**\n");
-        for e in evs {
-            block.push_str(&format!("• {}\n", line(e)));
+        for l in lines {
+            block.push_str(&format!("• {l}\n"));
         }
         if !cur.is_empty() && cur.len() + block.len() > MAX_LEN {
             out.push(std::mem::take(&mut cur));
@@ -116,14 +133,20 @@ mod tests {
     #[test]
     fn lines_and_split() {
         let ev = vec![
-            Event::Level { from: 30, to: 31 },
-            Event::Gear { slot: "MAIN_HAND".into(), from: Some((1, "Old Sword".into())), to: Some((2, "New Sword".into())) },
+            Event::Level { from: 30, to: 31, milestone: None },
+            Event::Gear { slot: "MAIN_HAND".into(), from: Some((1, "Old Sword".into())), to: Some((2, "New Sword".into())), epic: false },
             Event::Skill { prof: "Alchemy".into(), from: 120, to: 126 },
         ];
         let m = messages(&[("Mirelle Hartwood".into(), ev.clone())]);
         assert_eq!(m.len(), 1);
         assert!(m[0].starts_with("**Mirelle Hartwood**\n• reached level **31**\n"));
         assert!(m[0].contains("new Main hand: [New Sword](<https://www.wowhead.com/forever/item=2>) (was Old Sword)"));
+        // quests stay off the channel; a character with only quests gets no block
+        let m = messages(&[
+            ("Mirelle Hartwood".into(), vec![Event::Quests { n: 3, names: vec!["A".into()] }]),
+            ("Selene Brightoak".into(), vec![Event::Level { from: 39, to: 40, milestone: Some("mount".into()) }]),
+        ]);
+        assert_eq!(m, vec!["**Selene Brightoak**\n• reached level **40** 🐎 mount time!\n".to_string()]);
         let many: Vec<(String, Vec<Event>)> = (0..40).map(|i| (format!("Selene Brightoak {i}"), ev.clone())).collect();
         let m = messages(&many);
         assert!(m.len() > 1 && m.iter().all(|x| x.len() <= MAX_LEN));
@@ -163,7 +186,7 @@ mod tests {
     #[tokio::test]
     async fn posts_the_payload() {
         let (url, h) = mock().await;
-        let batch = vec![("Garrick Rook".to_string(), vec![Event::Level { from: 9, to: 10 }])];
+        let batch = vec![("Garrick Rook".to_string(), vec![Event::Level { from: 9, to: 10, milestone: None }])];
         assert_eq!(post(&Http::new(false), &batch, &url).await, 1);
         let body: serde_json::Value = serde_json::from_str(&h.await.unwrap()).unwrap();
         assert_eq!(body["content"], "**Garrick Rook**\n• reached level **10**\n");

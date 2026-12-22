@@ -15,7 +15,7 @@ import { gearScoreWord, GQ_SLOT_LABEL } from '../../domain/gearquest'
 import { useCharGq } from '../../state/gearquest'
 import { IndexBadge } from '../gear/GearTab'
 import { ActivityFeed, PartyProgress, useLastVisit, usePartyHistory } from './Activity'
-import { newSince } from '../../domain/history'
+import { agoText, lastOnline, newSince } from '../../domain/history'
 import { rankDungeons } from '../../domain/dungeons'
 import { useDungeonDrops } from './Dungeons'
 
@@ -110,7 +110,21 @@ const statsText = (s: Partial<Record<StatKey, number>>) =>
     .map((k) => STAT_LABEL[k as StatKey] ?? k)
     .join(', ')
 
-function MemberCard({ c, active, news }: { c: Character; active: boolean; news: number }) {
+function MemberCard({
+  c,
+  active,
+  news,
+  online,
+  now,
+}: {
+  c: Character
+  active: boolean
+  news: number
+  /** last login (epoch s) from the history, if recorded */
+  online: number | null
+  /** page-load time (epoch s) */
+  now: number
+}) {
   const { remove, activate } = useParty()
   const audit = enchantAudit(c, savedWeights(c))
   const crafts = c.professions.filter((p) => !GATHERING.has(p.name) && !SECONDARY.has(p.name))
@@ -128,6 +142,12 @@ function MemberCard({ c, active, news }: { c: Character; active: boolean; news: 
         <div className="mc-id">
           <div className="kicker">
             Level {c.level} · {c.race}
+            {online ? (
+              <span className="mc-online" data-tip-text={new Date(online * 1000).toLocaleString()}>
+                {' '}
+                · online {agoText(online, now)}
+              </span>
+            ) : null}
             {news ? (
               <span
                 className="tag good mc-news"
@@ -226,6 +246,8 @@ export function Roster() {
   const logs = usePartyHistory(list)
   const since = useLastVisit()
   const news = since ? newSince(logs, since) : new Map<string, number>()
+  const [now] = useState(() => Date.now() / 1000)
+  const online = new Map(logs.map((l) => [l.slug, lastOnline(l.log)]))
   return (
     <div className="party">
       <section className="block panel-head">
@@ -288,7 +310,14 @@ export function Roster() {
       {list.length ? (
         <div className="member-grid">
           {list.map((c) => (
-            <MemberCard key={c.slug} c={c} active={c.slug === active} news={news.get(c.slug) ?? 0} />
+            <MemberCard
+              key={c.slug}
+              c={c}
+              active={c.slug === active}
+              news={news.get(c.slug) ?? 0}
+              online={online.get(c.slug) ?? null}
+              now={now}
+            />
           ))}
         </div>
       ) : members.length && loading ? (

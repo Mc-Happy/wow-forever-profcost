@@ -1,5 +1,5 @@
-// Party activity: what changed for each member (level-ups, new gear, enchants, skill milestones) from the hourly
-// change logs, plus level / gear score progress with a pace and ETA line.
+// Party activity: what changed for each member (level-ups, new gear, enchants, skills, reputations, quests, mounts,
+// achievements …) from the hourly change logs, plus level / gear score progress with an XP pace and ETA line.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Character } from '../../domain/character'
 import { WH_URL } from '../../domain/constants'
@@ -9,14 +9,19 @@ import {
   charAt,
   etaDays,
   feed,
+  KIND_GROUP,
   levelPace,
   levelSeries,
   nextMilestone,
+  partyRaces,
+  playedDays,
   slotLabel,
+  xpPace,
   type FeedItem,
   type HistEntry,
   type HistEvent,
   type HistLog,
+  type Race,
 } from '../../domain/history'
 import { useCharGq } from '../../state/gearquest'
 import { useHistory } from '../../state/history'
@@ -80,15 +85,32 @@ function GsChip({ c, log, at }: { c: Character; log: HistLog; at: number }) {
   )
 }
 
-function EventText({ it, c, log }: { it: FeedItem; c: Character; log: HistLog }) {
+const MILESTONE = { mount: '🐎 mount time', cap: '🏆 max level' } as const
+
+function RaceNote({ race }: { race: Race | undefined }) {
+  if (!race) return null
+  return (
+    <>
+      {race.lead ? (
+        <span className="tag good" data-tip-text="Now the highest level in the party">
+          🥇 party lead
+        </span>
+      ) : null}
+      {race.passed.length ? <span className="muted"> – passed {race.passed.join(', ')}</span> : null}
+    </>
+  )
+}
+
+function EventText({ it, c, log, race }: { it: FeedItem; c: Character; log: HistLog; race?: Race }) {
   const ev: HistEvent = it.ev
-  const e = log.entries[it.at]
-  const prev = log.entries[it.at - 1]
+  const e = it.at >= 0 ? log.entries[it.at] : undefined
+  const prev = it.at > 0 ? log.entries[it.at - 1] : undefined
   switch (ev.k) {
     case 'level':
       return (
         <>
-          reached <b>level {ev.to}</b>
+          reached <b>level {ev.to}</b>{' '}
+          {ev.milestone ? <span className="tag good">{MILESTONE[ev.milestone]}</span> : null} <RaceNote race={race} />
         </>
       )
     case 'gear':
@@ -101,7 +123,7 @@ function EventText({ it, c, log }: { it: FeedItem; c: Character; log: HistLog })
               (was <GearName e={prev} id={ev.from[0]} name={ev.from[1]} />)
             </span>
           ) : null}{' '}
-          <GsChip c={c} log={log} at={it.at} />
+          {ev.epic ? <span className="tag good">💜 first epic</span> : null} <GsChip c={c} log={log} at={it.at} />
         </>
       ) : (
         <>unequipped {slotLabel(ev.slot).toLowerCase()}</>
@@ -130,6 +152,57 @@ function EventText({ it, c, log }: { it: FeedItem; c: Character; log: HistLog })
           switched talents {ev.from} → <b>{ev.to}</b>
         </>
       )
+    case 'prof_max':
+      return (
+        <>
+          trained {ev.prof} up to <b>{ev.to}</b>
+        </>
+      )
+    case 'prof_lost':
+      return <>unlearned {ev.prof}</>
+    case 'rep':
+      return (
+        <>
+          {ev.faction}: {ev.from} → <b>{ev.to}</b>
+        </>
+      )
+    case 'quests':
+      return (
+        <span data-tip-text={ev.names.length ? ev.names.join(' · ') + (ev.n > ev.names.length ? ' …' : '') : undefined}>
+          completed <b>{ev.n}</b> quest{ev.n === 1 ? '' : 's'}
+          {ev.names.length ? (
+            <span className="muted">
+              {' '}
+              ({ev.names.slice(0, 2).join(', ')}
+              {ev.n > 2 ? ' …' : ''})
+            </span>
+          ) : null}
+        </span>
+      )
+    case 'mount':
+      return (
+        <>
+          new mount: <b>{ev.name}</b>
+        </>
+      )
+    case 'achievement':
+      return (
+        <>
+          achievement: <b>{ev.name}</b>
+        </>
+      )
+    case 'return':
+      return (
+        <>
+          is back after <b>{ev.days} days</b> away
+        </>
+      )
+    case 'hk':
+      return (
+        <>
+          reached <b>{ev.to}</b> honorable kills
+        </>
+      )
   }
 }
 
@@ -140,6 +213,32 @@ const ICON: Record<HistEvent['k'], string> = {
   skill: '⚒',
   prof_new: '⚒',
   spec: '⟲',
+  prof_max: '⚒',
+  prof_lost: '⚒',
+  rep: '⚑',
+  quests: '❖',
+  mount: '🐎',
+  achievement: '★',
+  return: '👋',
+  hk: '☠',
+}
+
+const GROUPS = [
+  ['progress', 'Progress'],
+  ['gear', 'Gear'],
+  ['prof', 'Professions'],
+  ['world', 'World'],
+  ['social', 'Comings & goings'],
+] as const
+type Group = (typeof GROUPS)[number][0]
+const KINDS_KEY = 'profcost.activityKinds'
+
+function loadGroups(): Set<Group> {
+  const raw = ls.get(KINDS_KEY)
+  const all = GROUPS.map((g) => g[0])
+  if (!raw) return new Set(all)
+  const on = raw.split(',').filter((g): g is Group => (all as string[]).includes(g))
+  return new Set(on)
 }
 
 const time = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -147,9 +246,19 @@ const time = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { h
 export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Character; log: HistLog }[]; since: number }) {
   const [who, setWho] = useState('')
   const [limit, setLimit] = useState(30)
+  const [groups, setGroups] = useState(loadGroups)
   const bySlug = new Map(logs.map((l) => [l.slug, l]))
-  const items = feed(who ? logs.filter((l) => l.slug === who) : logs)
+  const races = useMemo(() => partyRaces(logs, (s) => logs.find((l) => l.slug === s)?.c.name ?? s), [logs])
+  const all = feed(who ? logs.filter((l) => l.slug === who) : logs)
+  const items = all.filter((it) => groups.has(KIND_GROUP[it.ev.k]))
   const shown = items.slice(0, limit)
+  const toggle = (g: Group) => {
+    const next = new Set(groups)
+    if (next.has(g)) next.delete(g)
+    else next.add(g)
+    setGroups(next)
+    ls.set(KINDS_KEY, [...next].join(','))
+  }
   return (
     <section className="block activity">
       <div className="ph-top">
@@ -163,9 +272,19 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
           ))}
         </select>
       </div>
+      <div className="act-filter" role="group" aria-label="Show event kinds">
+        {GROUPS.map(([g, label]) => (
+          <label key={g} className="fchip">
+            <input type="checkbox" checked={groups.has(g)} onChange={() => toggle(g)} />
+            {label}
+          </label>
+        ))}
+      </div>
       {!items.length ? (
         <p className="muted small">
-          Nothing yet – the hourly snapshots record level-ups, new gear, enchants and skill milestones from now on.
+          {all.length
+            ? 'Nothing in the selected kinds.'
+            : 'Nothing yet – the hourly snapshots record level-ups, gear, enchants, skills, reputations, quests, mounts and achievements from now on.'}
         </p>
       ) : (
         byDay(shown).map((g) => (
@@ -185,7 +304,7 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
                     </span>
                     <span className="act-text">
                       <b style={{ color: classColor(l.c.classId) }}>{l.c.name}</b>{' '}
-                      <EventText it={it} c={l.c} log={l.log} />
+                      <EventText it={it} c={l.c} log={l.log} race={races.get(`${it.slug}|${it.t}`)} />
                     </span>
                   </li>
                 )
@@ -356,6 +475,8 @@ function ProgressRow({
   // end on today's score (the one the roster card and the gaps use)
   const gsPts = useMemo(() => (current == null ? gs : [...gs, { t: now, v: current }]), [gs, current, now])
   const pace = levelPace(log, now)
+  const xp = xpPace(log, now)
+  const played = log.pulse?.length ? playedDays(log, now) : null
   const target = nextMilestone(c.level)
   const eta = target ? etaDays(log, target, now) : null
   const color = classColor(c.classId)
@@ -368,8 +489,13 @@ function ProgressRow({
         <div>
           <b style={{ color }}>{c.name}</b>
           <div className="small muted">
-            {pace ? `${pace.perDay.toFixed(1)} levels / played day` : 'no level-ups lately'}
+            {xp
+              ? `${Math.round(xp.perDay / 1000)}k XP / played day`
+              : pace
+                ? `${pace.perDay.toFixed(1)} levels / played day`
+                : 'no level-ups lately'}
             {eta ? ` · ≈ ${target} in ${eta} play day${eta === 1 ? '' : 's'}` : ''}
+            {played != null ? ` · played ${played} of the last 14 days` : ''}
           </div>
         </div>
       </div>
@@ -455,7 +581,7 @@ export function PartyProgress({ logs }: { logs: { slug: string; c: Character; lo
       </div>
       <p className="small muted">
         Ranked by {by === 'gs' ? 'gear score' : 'level'}; red numbers are the gap to the party&apos;s best. Hover a
-        chart for the date and value. Pace counts days with any recorded change as played.
+        chart for the date and value. Pace uses XP gained per day with XP (levels per changed day for older logs).
       </p>
       {sorted.map((l, i) => (
         <ProgressRow key={l.slug} c={l.c} log={l.log} t0={t0} now={now} rank={i + 1} lead={lead} onGs={onGs} />

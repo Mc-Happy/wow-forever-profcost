@@ -1,6 +1,10 @@
 //! Party character history: one compact entry per character each time its profile changes (level, talents, gear,
 //! enchants, professions), plus the events that change brought (level-ups, new gear …).
 //!
+//! Fast-moving counters (XP, completed quests, honorable kills, last login) go to a separate `pulse` series instead, so
+//! a session of questing does not add an entry every hour; the id sets behind quest / achievement / mount / reputation
+//! events live once per log in `known` (a `None` there is a baseline still to take, never a burst of events).
+//!
 //! Privacy: like the character files (`unlisted.rs`), each character's log is AES-GCM sealed with the key derived from
 //! its name and stored under its derived id (`charlog_state.json` = `{id: sealed}`), so neither the Actions cache nor the
 //! published site (`bnet/c/{id}.h.json`) holds a name or readable data. Names live only in memory (`pending`, for the
@@ -15,6 +19,12 @@ use std::path::PathBuf;
 pub const KEEP_DAYS: f64 = 180.0;
 /// Skill events fire when a profession crosses a multiple of this (or reaches its cap).
 pub const SKILL_STEP: i64 = 25;
+/// A login after at least this many days without one is a "back after N days" event.
+pub const RETURN_DAYS: f64 = 3.0;
+/// Honorable-kill events fire at every multiple of this.
+pub const HK_STEP: i64 = 100;
+/// Quest names kept on one quests event (the count is always exact).
+pub const QUEST_NAMES: usize = 8;
 
 /// A worn item, reduced to what the frontend needs to rebuild the gear (Blizzard field names, so `parseCharacter` reads it).
 pub type GearLite = Value;
@@ -41,12 +51,18 @@ pub enum Event {
     Level {
         from: i64,
         to: i64,
+        /// "mount" when 40 is crossed, "cap" at 60
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        milestone: Option<String>,
     },
     /// `from`/`to` = (item id, name); `None` = empty slot
     Gear {
         slot: String,
         from: Option<(i64, String)>,
         to: Option<(i64, String)>,
+        /// the character's first epic item
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        epic: bool,
     },
     Enchant {
         slot: String,
@@ -66,6 +82,88 @@ pub enum Event {
         from: String,
         to: String,
     },
+    /// trained to a higher rank: the skill cap rose
+    ProfMax {
+        prof: String,
+        from: i64,
+        to: i64,
+    },
+    ProfLost {
+        prof: String,
+    },
+    /// reputation tier changed (tier names, e.g. Friendly -> Honored)
+    Rep {
+        faction: String,
+        from: String,
+        to: String,
+    },
+    /// quests completed since the previous run (`names`: the first few)
+    Quests {
+        n: usize,
+        names: Vec<String>,
+    },
+    Mount {
+        name: String,
+    },
+    /// `at` = completion time (epoch s)
+    Achievement {
+        name: String,
+        at: f64,
+    },
+    /// logged in again after `days` days away
+    Return {
+        days: i64,
+    },
+    /// honorable kills crossed a multiple of `HK_STEP`
+    Hk {
+        to: i64,
+    },
+}
+
+/// One reading of the fast-moving counters (a point is added only when one of them moved or events came).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Pulse {
+    pub t: f64,
+    pub lvl: i64,
+    /// XP into the current level
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xp: Option<i64>,
+    /// completed quests (count)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub q: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hk: Option<i64>,
+    /// last login (epoch s)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ev: Vec<Event>,
+}
+
+/// What has been seen so far (sets grow only: a short API answer must not make old quests "new" again).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Known {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quests: Option<Vec<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ach: Option<Vec<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mounts: Option<Vec<i64>>,
+    /// faction -> (tier, tier name)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rep: Option<BTreeMap<String, (i64, String)>>,
+}
+
+/// The fast-moving part of a bundle (`profile` + the `extra` block of `Bnet::character`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extra {
+    pub xp: Option<i64>,
+    pub login: Option<f64>,
+    pub hk: Option<i64>,
+    pub quests: Option<Vec<(i64, String)>>,
+    pub ach: Option<Vec<(i64, String, f64)>>,
+    pub mounts: Option<Vec<(i64, String)>>,
+    pub rep: Option<BTreeMap<String, (i64, String)>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -74,6 +172,10 @@ pub struct Log {
     /// last time the character was seen (even without a change)
     pub seen: f64,
     pub entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pulse: Vec<Pulse>,
+    #[serde(default)]
+    pub known: Known,
 }
 
 /// The sealed logs of every recorded character, keyed by derived id.
@@ -159,6 +261,33 @@ pub fn snapshot(bundle: &Value, t: f64) -> Option<Entry> {
     Some(Entry { t, lvl, spec, gear, prof, ev: Vec::new() })
 }
 
+/// The pulse readings and id sets of a bundle.
+pub fn extra(bundle: &Value) -> Extra {
+    let x = &bundle["extra"];
+    let pairs = |v: &Value| -> Option<Vec<(i64, String)>> {
+        Some(v.as_array()?.iter().filter_map(|p| Some((p[0].as_i64()?, p[1].as_str().unwrap_or("?").to_string()))).collect())
+    };
+    Extra {
+        xp: bundle["profile"]["experience"].as_i64(),
+        login: bundle["profile"]["last_login_timestamp"].as_f64().map(|ms| (ms / 1000.0).trunc()),
+        hk: x["hk"].as_i64(),
+        quests: pairs(&x["quests"]),
+        ach: x["ach"].as_array().map(|a| {
+            a.iter().filter_map(|p| Some((p[0].as_i64()?, p[1].as_str().unwrap_or("?").to_string(), p[2].as_f64()? / 1000.0))).collect()
+        }),
+        mounts: pairs(&x["mounts"]),
+        rep: x["rep"].as_array().map(|a| {
+            a.iter()
+                .filter_map(|r| Some((r[0].as_str()?.to_string(), (r[1].as_i64()?, r[2].as_str().unwrap_or("?").to_string()))))
+                .collect()
+        }),
+    }
+}
+
+fn is_epic(g: &Value) -> bool {
+    matches!(g["quality"]["type"].as_str(), Some("EPIC" | "LEGENDARY"))
+}
+
 fn slot_of(g: &Value) -> String {
     g["slot"]["type"].as_str().unwrap_or("?").to_string()
 }
@@ -181,7 +310,14 @@ fn enchant_of(g: &Value) -> Option<(i64, String)> {
 pub fn diff(a: &Entry, b: &Entry) -> Vec<Event> {
     let mut ev = Vec::new();
     if b.lvl != a.lvl {
-        ev.push(Event::Level { from: a.lvl, to: b.lvl });
+        let milestone = if b.lvl >= 60 && a.lvl < 60 {
+            Some("cap".to_string())
+        } else if b.lvl >= 40 && a.lvl < 40 {
+            Some("mount".to_string())
+        } else {
+            None
+        };
+        ev.push(Event::Level { from: a.lvl, to: b.lvl, milestone });
     }
     let main = |e: &Entry| e.spec.first().filter(|s| s.1 > 0).map(|s| s.0.clone());
     if let (Some(x), Some(y)) = (main(a), main(b))
@@ -198,7 +334,7 @@ pub fn diff(a: &Entry, b: &Entry) -> Vec<Event> {
         if ix.as_ref().map(|i| i.0) != iy.as_ref().map(|i| i.0) {
             // a shirt / tabard swap is not gear progress
             if !matches!(s.as_str(), "SHIRT" | "TABARD") {
-                ev.push(Event::Gear { slot: s.clone(), from: ix, to: iy });
+                ev.push(Event::Gear { slot: s.clone(), from: ix, to: iy, epic: false });
             }
         } else if let (Some(y), Some(iy)) = (y, iy)
             && let Some((eid, text)) = enchant_of(y)
@@ -210,12 +346,101 @@ pub fn diff(a: &Entry, b: &Entry) -> Vec<Event> {
     for (name, &(skill, max)) in &b.prof {
         match a.prof.get(name) {
             None => ev.push(Event::ProfNew { prof: name.clone(), skill }),
-            Some(&(old, _)) if skill > old && (skill / SKILL_STEP > old / SKILL_STEP || (max > 0 && skill >= max)) => {
-                ev.push(Event::Skill { prof: name.clone(), from: old, to: skill });
+            Some(&(old, old_max)) => {
+                if max > old_max && old_max > 0 {
+                    ev.push(Event::ProfMax { prof: name.clone(), from: old_max, to: max });
+                }
+                if skill > old && (skill / SKILL_STEP > old / SKILL_STEP || (max > 0 && skill >= max)) {
+                    ev.push(Event::Skill { prof: name.clone(), from: old, to: skill });
+                }
             }
-            _ => {}
         }
     }
+    for name in a.prof.keys().filter(|n| !b.prof.contains_key(*n)) {
+        ev.push(Event::ProfLost { prof: name.clone() });
+    }
+    ev
+}
+
+/// Ids of `now` that are not in `known` (all of them are added to it). `None` known = baseline: no news.
+fn grow(known: &mut Option<Vec<i64>>, now: impl IntoIterator<Item = i64>) -> Option<std::collections::BTreeSet<i64>> {
+    let now: std::collections::BTreeSet<i64> = now.into_iter().collect();
+    let Some(old) = known.as_ref() else {
+        *known = Some(now.into_iter().collect());
+        return None;
+    };
+    let old: std::collections::BTreeSet<i64> = old.iter().copied().collect();
+    let new: std::collections::BTreeSet<i64> = now.difference(&old).copied().collect();
+    if !new.is_empty() {
+        *known = Some(old.union(&new).copied().collect());
+    }
+    Some(new)
+}
+
+/// Read the fast-moving counters of a run: returns their events and adds a pulse point when anything moved.
+pub fn pulse(log: &mut Log, x: &Extra, t: f64, lvl: i64) -> Vec<Event> {
+    let mut ev = Vec::new();
+    let last = log.pulse.last().cloned();
+    let prev_login = log.pulse.iter().rev().find_map(|p| p.login);
+    if let (Some(a), Some(b)) = (prev_login, x.login)
+        && b - a >= RETURN_DAYS * 86400.0
+    {
+        ev.push(Event::Return { days: ((b - a) / 86400.0).floor() as i64 });
+    }
+    if let Some(r) = &x.rep {
+        if let Some(old) = &log.known.rep {
+            for (f, (tier, name)) in r {
+                if let Some((ot, oname)) = old.get(f)
+                    && ot != tier
+                {
+                    ev.push(Event::Rep { faction: f.clone(), from: oname.clone(), to: name.clone() });
+                }
+            }
+        }
+        let mut merged = log.known.rep.clone().unwrap_or_default();
+        merged.extend(r.iter().map(|(k, v)| (k.clone(), v.clone())));
+        log.known.rep = Some(merged);
+    }
+    if let Some(q) = &x.quests
+        && let Some(new) = grow(&mut log.known.quests, q.iter().map(|p| p.0))
+        && !new.is_empty()
+    {
+        let names = q.iter().filter(|p| new.contains(&p.0)).take(QUEST_NAMES).map(|p| p.1.clone()).collect();
+        ev.push(Event::Quests { n: new.len(), names });
+    }
+    if let Some(m) = &x.mounts
+        && let Some(new) = grow(&mut log.known.mounts, m.iter().map(|p| p.0))
+    {
+        ev.extend(m.iter().filter(|p| new.contains(&p.0)).map(|p| Event::Mount { name: p.1.clone() }));
+    }
+    if let Some(a) = &x.ach
+        && let Some(new) = grow(&mut log.known.ach, a.iter().map(|p| p.0))
+    {
+        let mut got: Vec<_> = a.iter().filter(|p| new.contains(&p.0)).collect();
+        got.sort_by(|p, q| p.2.total_cmp(&q.2));
+        ev.extend(got.into_iter().map(|p| Event::Achievement { name: p.1.clone(), at: p.2 }));
+    }
+    let hk_before = log.pulse.iter().rev().find_map(|p| p.hk);
+    if let (Some(a), Some(b)) = (hk_before, x.hk)
+        && b / HK_STEP > a / HK_STEP
+    {
+        ev.push(Event::Hk { to: b / HK_STEP * HK_STEP });
+    }
+    let p = Pulse { t, lvl, xp: x.xp, q: log.known.quests.as_ref().map(|q| q.len() as i64), hk: x.hk, login: x.login, ev: ev.clone() };
+    let moved = match &last {
+        None => true,
+        Some(l) => (l.lvl, l.xp, l.q, l.hk, l.login) != (p.lvl, p.xp, p.q, p.hk, p.login),
+    };
+    if moved || !ev.is_empty() {
+        log.pulse.push(p);
+    }
+    let cut = log.seen.max(t) - KEEP_DAYS * 86400.0;
+    let n = log.pulse.len();
+    let mut i = 0;
+    log.pulse.retain(|x| {
+        i += 1;
+        i == n || x.t >= cut
+    });
     ev
 }
 
@@ -233,6 +458,16 @@ pub fn push(log: &mut Log, mut e: Entry) -> Vec<Event> {
         Some(last) if !changed(last, &e) => return Vec::new(),
         Some(last) => diff(last, &e),
     };
+    let mut ev = ev;
+    // the first epic item the log has seen
+    if !log.entries.iter().any(|x| x.gear.iter().any(is_epic)) {
+        let epic_slot = e.gear.iter().find(|g| is_epic(g)).map(slot_of);
+        if let Some(Event::Gear { epic, .. }) =
+            ev.iter_mut().find(|x| matches!(x, Event::Gear { slot, to: Some(_), .. } if Some(slot) == epic_slot.as_ref()))
+        {
+            *epic = true;
+        }
+    }
     e.ev = ev.clone();
     log.entries.push(e);
     let cut = log.seen - KEEP_DAYS * 86400.0;
@@ -277,9 +512,12 @@ impl CharLog {
 
     /// Record a fresh profile bundle; events (if any) are also queued under the character's display name.
     pub fn record(&mut self, slug: &str, bundle: &Value) -> anyhow::Result<Vec<Event>> {
-        let Some(entry) = snapshot(bundle, clock::now()) else { return Ok(Vec::new()) };
+        let t = clock::now();
+        let Some(entry) = snapshot(bundle, t) else { return Ok(Vec::new()) };
+        let lvl = entry.lvl;
         let mut log = self.log(slug);
-        let ev = push(&mut log, entry);
+        let mut ev = push(&mut log, entry);
+        ev.extend(pulse(&mut log, &extra(bundle), t, lvl));
         let (id, key) = self.derive(slug);
         let body = serde_json::to_vec(&log)?;
         self.sealed.insert(id.clone(), crate::unlisted::seal(&aad(&id), &key, &body, crate::unlisted::random_nonce()?));
@@ -358,10 +596,10 @@ mod tests {
         assert_eq!(
             ev,
             vec![
-                Event::Level { from: 30, to: 31 },
+                Event::Level { from: 30, to: 31, milestone: None },
                 Event::Spec { from: "Frost".into(), to: "Fire".into() },
                 Event::Enchant { slot: "CHEST".into(), item: (2, "Robe".into()), to: "Enchanted: +41".into() },
-                Event::Gear { slot: "HEAD".into(), from: Some((1, "Cap".into())), to: Some((3, "Helm".into())) },
+                Event::Gear { slot: "HEAD".into(), from: Some((1, "Cap".into())), to: Some((3, "Helm".into())), epic: false },
                 Event::Skill { prof: "Alchemy".into(), from: 120, to: 126 },
                 Event::ProfNew { prof: "Herbalism".into(), skill: 1 },
             ]
@@ -375,6 +613,99 @@ mod tests {
         );
         assert!(push(&mut log, snapshot(&c, 3.0).unwrap()).is_empty());
         assert_eq!(log.entries.len(), 3);
+    }
+
+    #[test]
+    fn milestones_epic_and_profession_ranks() {
+        let mut log = Log::default();
+        let mut a = bundle(39, &[("HEAD", 1, "Cap", None)], &[("Alchemy", 140, 150), ("Skinning", 50, 75)], &[]);
+        push(&mut log, snapshot(&a, 1.0).unwrap());
+        let mut b = bundle(40, &[("HEAD", 2, "Crown", None)], &[("Alchemy", 150, 225)], &[]);
+        b["equipment"]["equipped_items"][0]["quality"] = json!({"type": "EPIC", "name": "Epic"});
+        let ev = push(&mut log, snapshot(&b, 2.0).unwrap());
+        assert_eq!(
+            ev,
+            vec![
+                Event::Level { from: 39, to: 40, milestone: Some("mount".into()) },
+                Event::Gear { slot: "HEAD".into(), from: Some((1, "Cap".into())), to: Some((2, "Crown".into())), epic: true },
+                Event::ProfMax { prof: "Alchemy".into(), from: 150, to: 225 },
+                Event::Skill { prof: "Alchemy".into(), from: 140, to: 150 },
+                Event::ProfLost { prof: "Skinning".into() },
+            ]
+        );
+        // the second epic is not "first" any more
+        a = bundle(60, &[("HEAD", 3, "Diadem", None)], &[("Alchemy", 150, 225)], &[]);
+        a["equipment"]["equipped_items"][0]["quality"] = json!({"type": "EPIC", "name": "Epic"});
+        let ev = push(&mut log, snapshot(&a, 3.0).unwrap());
+        assert!(matches!(&ev[0], Event::Level { milestone: Some(m), .. } if m == "cap"));
+        assert!(matches!(&ev[1], Event::Gear { epic: false, .. }));
+    }
+
+    fn extra_bundle(xp: i64, login_s: i64, hk: i64, quests: &[i64], ach: &[i64], mounts: &[i64], rep: &[(&str, i64, &str)]) -> Value {
+        json!({
+            "profile": {"level": 30, "experience": xp, "last_login_timestamp": login_s * 1000},
+            "extra": {
+                "hk": hk,
+                "quests": quests.iter().map(|q| json!([q, format!("Quest {q}")])).collect::<Vec<_>>(),
+                "ach": ach.iter().map(|a| json!([a, format!("Ach {a}"), a * 1000])).collect::<Vec<_>>(),
+                "mounts": mounts.iter().map(|m| json!([m, format!("Mount {m}")])).collect::<Vec<_>>(),
+                "rep": rep.iter().map(|(f, t, n)| json!([f, t, n])).collect::<Vec<_>>(),
+            },
+        })
+    }
+
+    #[test]
+    fn pulse_baseline_then_events() {
+        let mut log = Log::default();
+        let day = 86400;
+        let b = extra_bundle(100, day, 95, &[1, 2], &[10], &[7], &[("Ironforge", 4, "Friendly")]);
+        assert!(pulse(&mut log, &extra(&b), 1.0, 30).is_empty(), "first reading is a baseline");
+        assert_eq!(log.pulse.len(), 1);
+        // nothing moved: no point, no events
+        assert!(pulse(&mut log, &extra(&b), 2.0, 30).is_empty());
+        assert_eq!(log.pulse.len(), 1);
+        // only XP moved: a point, no events
+        let b = extra_bundle(500, day, 95, &[1, 2], &[10], &[7], &[("Ironforge", 4, "Friendly")]);
+        assert!(pulse(&mut log, &extra(&b), 3.0, 30).is_empty());
+        assert_eq!(log.pulse.len(), 2);
+        // back after 4 days with quests, a mount, an achievement, a rep tier and 100 kills; a short quest list later
+        // does not make quest 2 new again
+        let b = extra_bundle(
+            900,
+            5 * day,
+            104,
+            &[1, 2, 3, 4],
+            &[10, 12, 11],
+            &[7, 8],
+            &[("Ironforge", 5, "Honored"), ("Everlook", 3, "Neutral")],
+        );
+        let ev = pulse(&mut log, &extra(&b), 4.0, 30);
+        assert_eq!(
+            ev,
+            vec![
+                Event::Return { days: 4 },
+                Event::Rep { faction: "Ironforge".into(), from: "Friendly".into(), to: "Honored".into() },
+                Event::Quests { n: 2, names: vec!["Quest 3".into(), "Quest 4".into()] },
+                Event::Mount { name: "Mount 8".into() },
+                Event::Achievement { name: "Ach 11".into(), at: 11.0 },
+                Event::Achievement { name: "Ach 12".into(), at: 12.0 },
+                Event::Hk { to: 100 },
+            ]
+        );
+        assert_eq!(log.pulse.last().unwrap().q, Some(4));
+        let b = extra_bundle(900, 5 * day, 104, &[1, 3, 4], &[10, 12, 11], &[7, 8], &[("Ironforge", 5, "Honored")]);
+        assert!(pulse(&mut log, &extra(&b), 5.0, 30).is_empty());
+        assert_eq!(log.known.rep.as_ref().unwrap().len(), 2, "factions missing from one answer are kept");
+    }
+
+    #[test]
+    fn missing_extras_never_fire() {
+        // an old log (no pulse, no known sets) or a bundle without `extra` is only a baseline
+        let mut log = Log::default();
+        let plain = bundle(30, &[], &[], &[]);
+        assert!(pulse(&mut log, &extra(&plain), 1.0, 30).is_empty());
+        let b = extra_bundle(1, 86400, 500, &[1], &[1], &[1], &[("Ironforge", 4, "Friendly")]);
+        assert!(pulse(&mut log, &extra(&b), 2.0, 30).is_empty());
     }
 
     #[test]
@@ -404,7 +735,7 @@ mod tests {
         let mut s = CharLog::new(Some(path.clone()));
         s.record("mirelle-hartwood", &bundle(30, &[("HEAD", 1, "Cap", None)], &[], &[])).unwrap();
         let ev = s.record("mirelle-hartwood", &bundle(31, &[("HEAD", 1, "Cap", None)], &[], &[])).unwrap();
-        assert_eq!(ev, vec![Event::Level { from: 30, to: 31 }]);
+        assert_eq!(ev, vec![Event::Level { from: 30, to: 31, milestone: None }]);
         assert_eq!(s.pending, vec![("Mirelle Hartwood".to_string(), ev)]);
         s.save().unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();

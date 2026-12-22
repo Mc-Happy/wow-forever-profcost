@@ -314,6 +314,27 @@ tr.audit-wrong td:first-child {
   font-size: 11px;
   margin-left: 4px;
 }
+.act-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+.act-filter label.fchip {
+  height: 26px;
+  font-size: 12px;
+}
+.act-text .tag {
+  font-size: 11px;
+}
+.act-achievement .act-icon,
+.act-mount .act-icon {
+  color: #e7c35a;
+}
+.act-rep .act-icon,
+.act-return .act-icon {
+  color: #7fc6e0;
+}
 .prog-row {
   display: grid;
   grid-template-columns: minmax(110px, 0.9fr) minmax(0, 1fr) minmax(0, 1fr);

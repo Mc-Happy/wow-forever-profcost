@@ -325,6 +325,23 @@ impl BnetClient {
         // portrait renders: optional (not every namespace serves them), never an error
         let r = self.get(http, &url("/character-media"), None).await?;
         out["media"] = if r.status == 200 { serde_json::from_slice(&r.body).unwrap_or(Value::Null) } else { Value::Null };
+        // history extras (reputations, quests, mounts, honor, achievements): optional, trimmed by `extra_of`
+        let mut raw = serde_json::Map::new();
+        for (key, sub) in [
+            ("reputations", "/reputations"),
+            ("quests", "/quests/completed"),
+            ("mounts", "/collections/mounts"),
+            ("pvp", "/pvp-summary"),
+            ("achievements", "/achievements"),
+        ] {
+            let r = self.get(http, &url(sub), None).await?;
+            if r.status == 200
+                && let Ok(v) = serde_json::from_slice::<Value>(&r.body)
+            {
+                raw.insert(key.into(), v);
+            }
+        }
+        out["extra"] = extra_of(&Value::Object(raw));
         Ok(Some(out))
     }
 
@@ -333,6 +350,35 @@ impl BnetClient {
                "auctionHouseName": feed.ah_name, "tokenValidUntil": if self.token.is_some() { Some(self.token_expires.trunc() as i64) } else { None },
                "discovered": feed.items_href.is_some(), "lastModified": feed.last_modified, "requests": self.requests})
     }
+}
+
+/// The history extras in compact form; a key is absent when its endpoint was not served (or empty for titles-like gaps):
+/// `rep` = [[faction, tier, tier name]], `quests` / `mounts` = [[id, name]], `hk`, `ach` = [[id, name, completed ms]].
+pub fn extra_of(raw: &Value) -> Value {
+    let mut o = serde_json::Map::new();
+    let pair = |x: &Value| json!([x["id"], x["name"]]);
+    if let Some(a) = raw["reputations"]["reputations"].as_array() {
+        o.insert("rep".into(), a.iter().map(|r| json!([r["faction"]["name"], r["standing"]["tier"], r["standing"]["name"]])).collect());
+    }
+    if let Some(a) = raw["quests"]["quests"].as_array() {
+        o.insert("quests".into(), a.iter().map(pair).collect());
+    }
+    if let Some(a) = raw["mounts"]["mounts"].as_array() {
+        o.insert("mounts".into(), a.iter().map(|m| pair(&m["mount"])).collect());
+    }
+    if let Some(hk) = raw["pvp"]["honorable_kills"].as_i64() {
+        o.insert("hk".into(), hk.into());
+    }
+    if let Some(a) = raw["achievements"]["achievements"].as_array() {
+        o.insert(
+            "ach".into(),
+            a.iter()
+                .filter(|x| x["completed_timestamp"].is_number())
+                .map(|x| json!([x["achievement"]["id"], x["achievement"]["name"], x["completed_timestamp"]]))
+                .collect(),
+        );
+    }
+    Value::Object(o)
 }
 
 fn href(v: &Value, k: &str) -> Option<String> {
@@ -358,6 +404,28 @@ pub fn character_slug(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extras_are_trimmed() {
+        let raw = json!({
+            "reputations": {"reputations": [{"faction": {"name": "Ironforge", "id": 47, "key": {"href": "x"}},
+                "standing": {"raw": 5000, "value": 1000, "max": 6000, "tier": 4, "name": "Friendly"}}]},
+            "quests": {"quests": [{"id": 1, "name": "A", "key": {"href": "x"}}]},
+            "mounts": {"mounts": [{"mount": {"id": 9, "name": "Ram"}, "is_useable": true}]},
+            "pvp": {"honorable_kills": 78, "pvp_rank": 0, "character": {"name": "Secret"}},
+            "achievements": {"achievements": [
+                {"id": 3, "achievement": {"id": 3, "name": "Explore Duskwood"}, "completed_timestamp": 1700000000000_i64},
+                {"id": 4, "achievement": {"id": 4, "name": "Not yet"}}
+            ]},
+        });
+        assert_eq!(
+            extra_of(&raw),
+            json!({"rep": [["Ironforge", 4, "Friendly"]], "quests": [[1, "A"]], "mounts": [[9, "Ram"]], "hk": 78,
+                   "ach": [[3, "Explore Duskwood", 1700000000000_i64]]})
+        );
+        // endpoints not served: keys absent
+        assert_eq!(extra_of(&json!({})), json!({}));
+    }
 
     #[test]
     fn character_slugs() {

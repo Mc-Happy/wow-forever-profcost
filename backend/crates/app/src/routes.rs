@@ -324,10 +324,14 @@ async fn character(app: &App, raw: &str, refresh: bool) -> Reply {
     };
     let res = bnet.lock().await.character(&app.http, &slug).await;
     match res {
-        Ok(Some(v)) => {
+        Ok(Some(mut v)) => {
+            record_history(app, &slug, &v);
+            // the completed-quest list only feeds the history: the bundle (cached, published sealed) keeps the count
+            if let Some(n) = v["extra"]["quests"].as_array().map(Vec::len) {
+                v["extra"]["quests"] = n.into();
+            }
             let body = serde_json::to_vec(&v).expect("json");
             let _ = app.cache.put(&key, &body, 200);
-            record_history(app, &slug, &v);
             Reply::raw(200, body).header("X-Cache", "MISS".to_string()).header("X-Fetched-At", py::iso(clock::now()))
         }
         Ok(None) => {
