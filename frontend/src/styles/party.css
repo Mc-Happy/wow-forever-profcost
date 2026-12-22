@@ -590,3 +590,62 @@ tr.audit-wrong td:first-child {
     height: 44px;
   }
 }
+
+/* click a member chip: other members' items are greyed out */
+button.dg-mem,
+button.dg-chip {
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  cursor: pointer;
+}
+button.dg-mem:hover,
+button.dg-chip:hover {
+  background: color-mix(in srgb, var(--cls) 28%, transparent);
+}
+.dg-mem.picked,
+.dg-chip.picked {
+  background: color-mix(in srgb, var(--cls) 45%, transparent);
+  border-color: var(--cls);
+  box-shadow: 0 0 0 1px var(--cls);
+}
+.dg-toggle {
+  all: unset;
+  cursor: pointer;
+}
+.dg-toggle:focus-visible {
+  outline: 2px solid var(--sand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.dg-tile,
+.dg-card {
+  transition:
+    opacity 0.15s,
+    filter 0.15s;
+}
+.dg-tile.dim,
+.dg-card.dim {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.dg-tile.dim:hover,
+.dg-card.dim:hover {
+  opacity: 0.7;
+}
+.dg-picked {
+  position: sticky;
+  /* below the sticky site header (measured in Dungeons.tsx) */
+  top: calc(var(--site-head-h, 111px) + 8px);
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, black);
+  font-size: 13px;
+}

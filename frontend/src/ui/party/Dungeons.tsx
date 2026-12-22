@@ -1,6 +1,6 @@
 // Party dungeons: where each member's GearQuest upgrades drop, dungeon → boss → item, ranked by the gear score the
 // whole party would gain – plus a member focus and a loot check ("who is this drop for?").
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { Character } from '../../domain/character'
 import { WH_URL } from '../../domain/constants'
 import {
@@ -55,6 +55,9 @@ function Reporter({
   return null
 }
 
+/** The member picked by clicking a chip: other members' items are greyed out (click again to clear). */
+const Pick = createContext<{ who: string; toggle: (slug: string) => void }>({ who: '', toggle: () => {} })
+
 const firstName = (c: Character | undefined) => c?.name ?? '?'
 
 const HAND: Record<string, string> = { two: 'Two-hand', one: 'One-hand', main: 'Main hand', off: 'Off hand' }
@@ -98,15 +101,19 @@ function GainChip({ x, c, top }: { x: Drop; c: Character | undefined; top: boole
   ]
     .filter(Boolean)
     .join(' · ')
+  const { who, toggle } = useContext(Pick)
   return (
-    <span
-      className={`dg-chip${top ? ' top' : ''}${x.soon ? ' soon' : ''}`}
+    <button
+      type="button"
+      className={`dg-chip${top ? ' top' : ''}${x.soon ? ' soon' : ''}${who === x.slug ? ' picked' : ''}`}
       style={{ '--cls': c ? classColor(c.classId) : 'var(--sand)' } as React.CSSProperties}
-      data-tip-text={tip}
+      data-tip-text={`${tip} · click to show only ${firstName(c)}'s items`}
+      aria-pressed={who === x.slug}
+      onClick={() => toggle(x.slug)}
     >
       {firstName(c)} <b>+{x.gs.toFixed(1)}</b>
       {x.soon ? <span aria-label={`needs level ${req}`}> ⏳{req}</span> : null}
-    </span>
+    </button>
   )
 }
 
@@ -127,8 +134,9 @@ function DropTile({
   const f = x.up.fact
   const stats = statChips(x.stats)
   const replaced = [...new Set(xs.map((d) => d.replaces).filter(Boolean))]
+  const { who } = useContext(Pick)
   return (
-    <li className="dg-tile" data-q={f?.quality ?? 1}>
+    <li className={`dg-tile${who && !xs.some((d) => d.slug === who) ? ' dim' : ''}`} data-q={f?.quality ?? 1}>
       <ItemIcon x={x} />
       <div className="dg-tile-main">
         <a
@@ -217,15 +225,28 @@ function DungeonCard({
   open: boolean
   toggle: () => void
 }) {
+  const { who, toggle: pick } = useContext(Pick)
+  const mineGain = who ? (r.members.find((m) => m.slug === who)?.slots ?? 0) : 1
   return (
-    <article className={`dg-card fit-${r.fit}`}>
-      <button type="button" className="dg-head" aria-expanded={open} onClick={toggle}>
+    <article className={`dg-card fit-${r.fit}${mineGain ? '' : ' dim'}`}>
+      {/* the whole header toggles (mouse); the name is the keyboard / screen reader control */}
+      <div className="dg-head" onClick={toggle}>
         <DungeonArt name={r.name} raid={r.info?.raid} />
         <span className="dg-name">
-          <span className="dg-caret" aria-hidden="true">
-            {open ? '▾' : '▸'}
-          </span>{' '}
-          <b>{r.name}</b>
+          <button
+            type="button"
+            className="dg-toggle"
+            aria-expanded={open}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggle()
+            }}
+          >
+            <span className="dg-caret" aria-hidden="true">
+              {open ? '▾' : '▸'}
+            </span>{' '}
+            <b>{r.name}</b>
+          </button>
           {r.info ? <span className="small muted"> · {levelsText(r)}</span> : null}
           {r.fit !== 'all' && r.info ? (
             <span className="tag warn small" data-tip-text="Some members are more than 2 levels under its drops">
@@ -243,22 +264,28 @@ function DungeonCard({
           {r.members.map((m) => {
             const c = chars.get(m.slug)
             return (
-              <span
+              <button
+                type="button"
                 key={m.slug}
-                className={`dg-mem${m.slots ? '' : ' none'}`}
+                className={`dg-mem${m.slots ? '' : ' none'}${who === m.slug ? ' picked' : ''}`}
                 style={{ '--cls': c ? classColor(c.classId) : 'var(--sand)' } as React.CSSProperties}
-                data-tip-text={
+                aria-pressed={who === m.slug}
+                data-tip-text={`${
                   m.slots
                     ? `${firstName(c)}: ${m.slots} slot${m.slots === 1 ? '' : 's'} upgraded, +${m.gs.toFixed(1)} gear score`
                     : `${firstName(c)}: nothing here`
-                }
+                } · click to show only ${firstName(c)}'s items`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  pick(m.slug)
+                }}
               >
                 {firstName(c)} {m.slots ? <b>+{m.gs.toFixed(1)}</b> : <span className="muted">–</span>}
-              </span>
+              </button>
             )
           })}
         </span>
-      </button>
+      </div>
       {open ? (
         <div className="dg-body">
           {r.bosses.map((b) => (
@@ -324,6 +351,22 @@ export function Dungeons() {
   const [raids, setRaids] = useState(() => ls.get(RAIDS_KEY) === '1')
   const [focus, setFocus] = useState('')
   const [query, setQuery] = useState('')
+  const [picked, setPicked] = useState('')
+  // the "showing X's items" bar sticks just under the site header, whatever its height
+  useEffect(() => {
+    const head = document.querySelector('.site-header')
+    if (!picked || !head) return
+    const set = () =>
+      document.documentElement.style.setProperty('--site-head-h', `${head.getBoundingClientRect().height}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(head)
+    return () => ro.disconnect()
+  }, [picked])
+  const pickCtx = useMemo(
+    () => ({ who: picked, toggle: (slug: string) => setPicked((p) => (p === slug ? '' : slug)) }),
+    [picked],
+  )
   const [openSet, setOpen] = useState<Set<string> | null>(null)
   const [per, setPer] = useState(new Map<string, { drops: Drop[] | null; d: GqData | null; error: boolean }>())
   const onDrops = useCallback(
@@ -355,130 +398,147 @@ export function Dungeons() {
   const focusChar = focus ? chars.get(focus) : undefined
   const failed = list.filter((c) => per.get(c.slug)?.error)
   return (
-    <div className="party dungeons">
-      {list.map((c) => (
-        <Reporter key={c.slug} c={c} reach={reach} onDrops={onDrops} />
-      ))}
-      <section className="block panel-head">
-        <div className="ph-top">
-          <h2>Party dungeons</h2>
-        </div>
-        <p className="ph-desc">
-          Where the party&apos;s gear upgrades drop, ranked by the gear score everyone would gain. Open a dungeon to see
-          each boss&apos;s drops and who they are for.
-        </p>
-        <div className="dg-controls">
-          <label data-tip-text="Also count drops a member can wear within this many levels (marked ⏳)">
-            Levels ahead{' '}
-            <select
-              value={reach}
-              onChange={(e) => {
-                setReach(Number(e.target.value))
-                ls.set(REACH_KEY, e.target.value)
-              }}
-            >
-              {[0, 1, 2, 3, 5].map((n) => (
-                <option key={n} value={n}>
-                  {n ? `+${n}` : 'none'}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
+    <Pick.Provider value={pickCtx}>
+      <div className={`party dungeons${picked ? ' picking' : ''}`}>
+        {list.map((c) => (
+          <Reporter key={c.slug} c={c} reach={reach} onDrops={onDrops} />
+        ))}
+        <section className="block panel-head">
+          <div className="ph-top">
+            <h2>Party dungeons</h2>
+          </div>
+          <p className="ph-desc">
+            Where the party&apos;s gear upgrades drop, ranked by the gear score everyone would gain. Open a dungeon to
+            see each boss&apos;s drops and who they are for.
+          </p>
+          <div className="dg-controls">
+            <label data-tip-text="Also count drops a member can wear within this many levels (marked ⏳)">
+              Levels ahead{' '}
+              <select
+                value={reach}
+                onChange={(e) => {
+                  setReach(Number(e.target.value))
+                  ls.set(REACH_KEY, e.target.value)
+                }}
+              >
+                {[0, 1, 2, 3, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n ? `+${n}` : 'none'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={raids}
+                onChange={(e) => {
+                  setRaids(e.target.checked)
+                  ls.set(RAIDS_KEY, e.target.checked ? '1' : '0')
+                }}
+              />{' '}
+              Include raids
+            </label>
+            <label>
+              Focus{' '}
+              <select value={focus} onChange={(e) => setFocus(e.target.value)}>
+                <option value="">Whole party</option>
+                {list.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <input
-              type="checkbox"
-              checked={raids}
-              onChange={(e) => {
-                setRaids(e.target.checked)
-                ls.set(RAIDS_KEY, e.target.checked ? '1' : '0')
-              }}
-            />{' '}
-            Include raids
-          </label>
-          <label>
-            Focus{' '}
-            <select value={focus} onChange={(e) => setFocus(e.target.value)}>
-              <option value="">Whole party</option>
-              {list.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <input
-            type="search"
-            className="dg-loot"
-            placeholder="Loot check: item name…"
-            aria-label="Loot check: who does this item upgrade?"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      </section>
-
-      {query.trim().length >= 3 ? (
-        <section className="block dg-check">
-          <h3>Loot check</h3>
-          {checked.length ? (
-            <Tiles drops={checked} chars={chars} where="full" />
-          ) : (
-            <p className="muted small">No party member gains from an item named like that (dungeon drops only).</p>
-          )}
+              type="search"
+              className="dg-loot"
+              placeholder="Loot check: item name…"
+              aria-label="Loot check: who does this item upgrade?"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
         </section>
-      ) : null}
 
-      {failed.length ? (
-        <Insight tone="bad" title="GearQuest data unavailable">
-          Couldn&apos;t load the lists for {failed.map((c) => c.name).join(', ')} – see the Gear page.
-        </Insight>
-      ) : null}
+        {picked ? (
+          <div className="dg-picked" role="status">
+            <span>
+              Showing{' '}
+              <b style={{ color: chars.get(picked) ? classColor(chars.get(picked)!.classId) : undefined }}>
+                {firstName(chars.get(picked))}
+              </b>
+              &apos;s items – the rest are greyed out
+            </span>
+            <button type="button" className="linkish" onClick={() => setPicked('')}>
+              Show everyone
+            </button>
+          </div>
+        ) : null}
 
-      {!list.length ? (
-        loading ? (
-          <p className="muted">Loading the party…</p>
-        ) : (
-          <Empty title="No party yet" hint="Add members on the Roster first." />
-        )
-      ) : ready.length < list.length - failed.length ? (
-        <p className="muted" role="status">
-          Scoring gear ({ready.length}/{list.length})…
+        {query.trim().length >= 3 ? (
+          <section className="block dg-check">
+            <h3>Loot check</h3>
+            {checked.length ? (
+              <Tiles drops={checked} chars={chars} where="full" />
+            ) : (
+              <p className="muted small">No party member gains from an item named like that (dungeon drops only).</p>
+            )}
+          </section>
+        ) : null}
+
+        {failed.length ? (
+          <Insight tone="bad" title="GearQuest data unavailable">
+            Couldn&apos;t load the lists for {failed.map((c) => c.name).join(', ')} – see the Gear page.
+          </Insight>
+        ) : null}
+
+        {!list.length ? (
+          loading ? (
+            <p className="muted">Loading the party…</p>
+          ) : (
+            <Empty title="No party yet" hint="Add members on the Roster first." />
+          )
+        ) : ready.length < list.length - failed.length ? (
+          <p className="muted" role="status">
+            Scoring gear ({ready.length}/{list.length})…
+          </p>
+        ) : null}
+
+        {focusChar ? (
+          <>
+            <h3 className="dg-focus-title" style={{ color: classColor(focusChar.classId) }}>
+              {focusChar.name}&apos;s dungeon upgrades
+            </h3>
+            <MemberFocus drops={drops} c={focusChar} chars={chars} cat={cat} raids={raids} />
+          </>
+        ) : ranks.length ? (
+          <div className="dg-list">
+            {ranks.map((r) => (
+              <DungeonCard key={r.name} r={r} chars={chars} open={open.has(r.name)} toggle={() => toggle(r.name)} />
+            ))}
+          </div>
+        ) : ready.length ? (
+          <Empty title="No dungeon upgrades" hint="Nobody's gear can be improved by a dungeon drop at this reach." />
+        ) : null}
+
+        {ranks.some((r) => r.name === QUEST_BUCKET) ? (
+          <p className="small muted">
+            &ldquo;{QUEST_BUCKET}&rdquo;: rewards of dungeon quests whose text doesn&apos;t name the dungeon.
+          </p>
+        ) : null}
+        <p className="small muted gq-credit">
+          Lists, scores and item sources:{' '}
+          <a href={GQ_CURSEFORGE} rel="noopener" target="_blank">
+            GearQuest Forever
+          </a>{' '}
+          by weber8210 ({latest ? 'latest' : GQ_PINNED.label}), loaded by your browser from the{' '}
+          <a href={`https://github.com/${GQ_REPO}`} rel="noopener" target="_blank">
+            addon&apos;s GitHub
+          </a>
+          .
         </p>
-      ) : null}
-
-      {focusChar ? (
-        <>
-          <h3 className="dg-focus-title" style={{ color: classColor(focusChar.classId) }}>
-            {focusChar.name}&apos;s dungeon upgrades
-          </h3>
-          <MemberFocus drops={drops} c={focusChar} chars={chars} cat={cat} raids={raids} />
-        </>
-      ) : ranks.length ? (
-        <div className="dg-list">
-          {ranks.map((r) => (
-            <DungeonCard key={r.name} r={r} chars={chars} open={open.has(r.name)} toggle={() => toggle(r.name)} />
-          ))}
-        </div>
-      ) : ready.length ? (
-        <Empty title="No dungeon upgrades" hint="Nobody's gear can be improved by a dungeon drop at this reach." />
-      ) : null}
-
-      {ranks.some((r) => r.name === QUEST_BUCKET) ? (
-        <p className="small muted">
-          &ldquo;{QUEST_BUCKET}&rdquo;: rewards of dungeon quests whose text doesn&apos;t name the dungeon.
-        </p>
-      ) : null}
-      <p className="small muted gq-credit">
-        Lists, scores and item sources:{' '}
-        <a href={GQ_CURSEFORGE} rel="noopener" target="_blank">
-          GearQuest Forever
-        </a>{' '}
-        by weber8210 ({latest ? 'latest' : GQ_PINNED.label}), loaded by your browser from the{' '}
-        <a href={`https://github.com/${GQ_REPO}`} rel="noopener" target="_blank">
-          addon&apos;s GitHub
-        </a>
-        .
-      </p>
-    </div>
+      </div>
+    </Pick.Provider>
   )
 }
