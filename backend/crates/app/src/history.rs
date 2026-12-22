@@ -118,6 +118,38 @@ pub enum Event {
     Hk {
         to: i64,
     },
+    /// a boss's kill count rose (`count` = kills now; `first` = never killed before)
+    Boss {
+        name: String,
+        dungeon: String,
+        count: i64,
+        first: bool,
+    },
+    /// 5-player dungeons entered since the previous reading
+    Dungeons {
+        n: i64,
+    },
+    Raids {
+        n: i64,
+    },
+    /// deaths in 5-player dungeons since the previous reading
+    DungeonDeaths {
+        n: i64,
+    },
+}
+
+/// The dungeon statistics of a character (`extra.dungeon` of the bundle).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct DungeonStats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entered: Option<i64>,
+    #[serde(default)]
+    pub raids: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deaths: Option<i64>,
+    /// (boss, dungeon, kills), sorted
+    #[serde(default)]
+    pub bosses: Vec<(String, String, i64)>,
 }
 
 /// One reading of the fast-moving counters (a point is added only when one of them moved or events came).
@@ -152,6 +184,9 @@ pub struct Known {
     /// faction -> (tier, tier name)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rep: Option<BTreeMap<String, (i64, String)>>,
+    /// last dungeon statistics (boss kills merged: a boss missing from one answer keeps its count)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dungeon: Option<DungeonStats>,
 }
 
 /// The fast-moving part of a bundle (`profile` + the `extra` block of `Bnet::character`).
@@ -164,6 +199,7 @@ pub struct Extra {
     pub ach: Option<Vec<(i64, String, f64)>>,
     pub mounts: Option<Vec<(i64, String)>>,
     pub rep: Option<BTreeMap<String, (i64, String)>>,
+    pub dungeon: Option<DungeonStats>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -281,7 +317,53 @@ pub fn extra(bundle: &Value) -> Extra {
                 .filter_map(|r| Some((r[0].as_str()?.to_string(), (r[1].as_i64()?, r[2].as_str().unwrap_or("?").to_string()))))
                 .collect()
         }),
+        dungeon: x["dungeon"].is_object().then(|| {
+            let d = &x["dungeon"];
+            let mut bosses: Vec<(String, String, i64)> = d["bosses"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|b| Some((b[0].as_str()?.to_string(), b[1].as_str()?.to_string(), b[2].as_i64()?)))
+                .collect();
+            bosses.sort();
+            DungeonStats { entered: d["entered"].as_i64(), raids: d["raids"].as_i64().unwrap_or(0), deaths: d["deaths"].as_i64(), bosses }
+        }),
     }
+}
+
+/// Dungeon events from the previous statistics to the new ones; returns them and the merged statistics.
+fn dungeon_events(old: &DungeonStats, new: &DungeonStats) -> (Vec<Event>, DungeonStats) {
+    let mut ev = Vec::new();
+    let rose = |a: Option<i64>, b: Option<i64>| match (a, b) {
+        (Some(a), Some(b)) if b > a => b - a,
+        _ => 0,
+    };
+    let n = rose(old.entered, new.entered);
+    if n > 0 {
+        ev.push(Event::Dungeons { n });
+    }
+    if new.raids > old.raids {
+        ev.push(Event::Raids { n: new.raids - old.raids });
+    }
+    let mut bosses: BTreeMap<(String, String), i64> = old.bosses.iter().map(|(b, d, k)| ((b.clone(), d.clone()), *k)).collect();
+    for (b, d, k) in &new.bosses {
+        let before = bosses.get(&(b.clone(), d.clone())).copied().unwrap_or(0);
+        if *k > before {
+            ev.push(Event::Boss { name: b.clone(), dungeon: d.clone(), count: *k, first: before == 0 });
+            bosses.insert((b.clone(), d.clone()), *k);
+        }
+    }
+    let n = rose(old.deaths, new.deaths);
+    if n > 0 {
+        ev.push(Event::DungeonDeaths { n });
+    }
+    let merged = DungeonStats {
+        entered: new.entered.or(old.entered),
+        raids: new.raids.max(old.raids),
+        deaths: new.deaths.or(old.deaths),
+        bosses: bosses.into_iter().map(|((b, d), k)| (b, d, k)).collect(),
+    };
+    (ev, merged)
 }
 
 fn is_epic(g: &Value) -> bool {
@@ -419,6 +501,17 @@ pub fn pulse(log: &mut Log, x: &Extra, t: f64, lvl: i64) -> Vec<Event> {
         let mut got: Vec<_> = a.iter().filter(|p| new.contains(&p.0)).collect();
         got.sort_by(|p, q| p.2.total_cmp(&q.2));
         ev.extend(got.into_iter().map(|p| Event::Achievement { name: p.1.clone(), at: p.2 }));
+    }
+    if let Some(d) = &x.dungeon {
+        let merged = match &log.known.dungeon {
+            None => d.clone(),
+            Some(old) => {
+                let (dev, merged) = dungeon_events(old, d);
+                ev.extend(dev);
+                merged
+            }
+        };
+        log.known.dungeon = Some(merged);
     }
     let hk_before = log.pulse.iter().rev().find_map(|p| p.hk);
     if let (Some(a), Some(b)) = (hk_before, x.hk)
@@ -696,6 +789,36 @@ mod tests {
         let b = extra_bundle(900, 5 * day, 104, &[1, 3, 4], &[10, 12, 11], &[7, 8], &[("Ironforge", 5, "Honored")]);
         assert!(pulse(&mut log, &extra(&b), 5.0, 30).is_empty());
         assert_eq!(log.known.rep.as_ref().unwrap().len(), 2, "factions missing from one answer are kept");
+    }
+
+    fn dungeon_bundle(entered: i64, deaths: i64, bosses: &[(&str, &str, i64)]) -> Value {
+        json!({"profile": {"level": 30}, "extra": {"dungeon": {"entered": entered, "raids": 0, "deaths": deaths,
+            "bosses": bosses.iter().map(|(b, d, k)| json!([b, d, k])).collect::<Vec<_>>()}}})
+    }
+
+    #[test]
+    fn dungeon_runs_bosses_and_deaths() {
+        let mut log = Log::default();
+        let b = dungeon_bundle(10, 3, &[("Edwin VanCleef", "Deadmines", 1)]);
+        assert!(pulse(&mut log, &extra(&b), 1.0, 30).is_empty(), "first reading is a baseline");
+        let b = dungeon_bundle(12, 5, &[("Edwin VanCleef", "Deadmines", 2), ("High Inquisitor Whitemane", "Scarlet Monastery", 1)]);
+        assert_eq!(
+            pulse(&mut log, &extra(&b), 2.0, 30),
+            vec![
+                Event::Dungeons { n: 2 },
+                Event::Boss { name: "Edwin VanCleef".into(), dungeon: "Deadmines".into(), count: 2, first: false },
+                Event::Boss { name: "High Inquisitor Whitemane".into(), dungeon: "Scarlet Monastery".into(), count: 1, first: true },
+                Event::DungeonDeaths { n: 2 },
+            ]
+        );
+        // a boss missing from one answer keeps its count: its return is not a "first" kill
+        let b = dungeon_bundle(12, 5, &[("Edwin VanCleef", "Deadmines", 2)]);
+        assert!(pulse(&mut log, &extra(&b), 3.0, 30).is_empty());
+        let b = dungeon_bundle(12, 5, &[("Edwin VanCleef", "Deadmines", 2), ("High Inquisitor Whitemane", "Scarlet Monastery", 1)]);
+        assert!(pulse(&mut log, &extra(&b), 4.0, 30).is_empty());
+        // an old log (no dungeon reading yet) only takes the baseline
+        let mut old = Log::default();
+        assert!(pulse(&mut old, &extra(&b), 5.0, 30).is_empty());
     }
 
     #[test]

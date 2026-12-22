@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   agoText,
+  bossKills,
   byDay,
+  dungeonKey,
   lastOnline,
   partyRaces,
   playedDays,
@@ -197,5 +199,64 @@ describe('history', () => {
       (s) => s.toUpperCase(),
     )
     expect(r2.get(`a|${T0 + 2 * D}`)).toEqual({ lead: true, passed: ['B'] })
+  })
+
+  it('dungeon events merge per day; first kills stand alone', () => {
+    const pl: HistLog = {
+      ...log,
+      pulse: [
+        {
+          t: T0 + 3600,
+          lvl: 30,
+          ev: [
+            { k: 'dungeons', n: 1 },
+            { k: 'boss', name: 'Edwin VanCleef', dungeon: 'Deadmines', count: 1, first: true },
+          ],
+        },
+        {
+          t: T0 + 7200,
+          lvl: 30,
+          ev: [
+            { k: 'dungeons', n: 1 },
+            { k: 'boss', name: 'Edwin VanCleef', dungeon: 'Deadmines', count: 2, first: false },
+            { k: 'dungeon_deaths', n: 2 },
+          ],
+        },
+        {
+          t: T0 + 9000,
+          lvl: 30,
+          ev: [
+            { k: 'boss', name: 'Edwin VanCleef', dungeon: 'Deadmines', count: 3, first: false },
+            { k: 'dungeon_deaths', n: 1 },
+          ],
+        },
+      ],
+    }
+    const f = feed([{ slug: 'a', log: pl }]).filter((x) => x.at === -1)
+    expect(f.map((x) => x.ev)).toEqual([
+      { k: 'boss', name: 'Edwin VanCleef', dungeon: 'Deadmines', count: 3, first: false },
+      { k: 'dungeon_deaths', n: 3 },
+      { k: 'dungeons', n: 2 },
+      { k: 'boss', name: 'Edwin VanCleef', dungeon: 'Deadmines', count: 1, first: true },
+    ])
+  })
+
+  it('boss kills per dungeon, names matched loosely', () => {
+    expect(dungeonKey('The Deadmines')).toBe(dungeonKey('Deadmines'))
+    expect(dungeonKey("Zul'Farrak")).toBe('zul farrak')
+    const k = bossKills([
+      {
+        slug: 'a',
+        bosses: [
+          ['Edwin VanCleef', 'Deadmines', 2],
+          ['Bazil Thredd', 'Stormwind Stockade', 0],
+        ],
+      },
+      { slug: 'b', bosses: [['Edwin VanCleef', 'Deadmines', 1]] },
+      { slug: 'c' },
+    ])
+    expect([...k.keys()]).toEqual(['deadmines'])
+    expect(k.get('deadmines')?.get('a')).toEqual([{ boss: 'Edwin VanCleef', kills: 2 }])
+    expect(k.get('deadmines')?.size).toBe(2)
   })
 })

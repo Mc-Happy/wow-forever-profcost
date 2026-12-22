@@ -361,6 +361,10 @@ export interface CharacterJson {
   } | null
   /** `/character-media` renders (absent in older snapshots, null when Blizzard has none) */
   media?: { assets?: { key?: string; value?: string }[] } | null
+  /** history extras (backend `extra_of`); only the dungeon statistics are read here */
+  extra?: {
+    dungeon?: { entered?: number | null; raids?: number; deaths?: number | null; bosses?: [string, string, number][] }
+  }
 }
 
 interface ProfessionEntry {

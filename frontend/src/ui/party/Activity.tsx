@@ -203,6 +203,33 @@ function EventText({ it, c, log, race }: { it: FeedItem; c: Character; log: Hist
           reached <b>{ev.to}</b> honorable kills
         </>
       )
+    case 'boss':
+      return (
+        <>
+          killed <b>{ev.name}</b> <span className="muted">({ev.dungeon})</span>{' '}
+          {ev.first ? (
+            <span className="tag good">first kill</span>
+          ) : (
+            <span className="muted" data-tip-text="Kills in total">
+              ×{ev.count}
+            </span>
+          )}
+        </>
+      )
+    case 'dungeons':
+      return (
+        <>
+          ran <b>{ev.n}</b> dungeon{ev.n === 1 ? '' : 's'}
+        </>
+      )
+    case 'raids':
+      return (
+        <>
+          ran <b>{ev.n}</b> raid{ev.n === 1 ? '' : 's'}
+        </>
+      )
+    case 'dungeon_deaths':
+      return <>died {ev.n}× in dungeons</>
   }
 }
 
@@ -221,24 +248,27 @@ const ICON: Record<HistEvent['k'], string> = {
   achievement: '★',
   return: '👋',
   hk: '☠',
+  boss: '☗',
+  dungeons: '⛫',
+  raids: '⛫',
+  dungeon_deaths: '✝',
 }
 
 const GROUPS = [
   ['progress', 'Progress'],
   ['gear', 'Gear'],
   ['prof', 'Professions'],
+  ['dungeon', 'Dungeons'],
   ['world', 'World'],
   ['social', 'Comings & goings'],
 ] as const
 type Group = (typeof GROUPS)[number][0]
-const KINDS_KEY = 'profcost.activityKinds'
+/** The hidden kinds are stored (not the shown ones), so groups added later show up by default. */
+const HIDDEN_KEY = 'profcost.activityHidden'
 
 function loadGroups(): Set<Group> {
-  const raw = ls.get(KINDS_KEY)
-  const all = GROUPS.map((g) => g[0])
-  if (!raw) return new Set(all)
-  const on = raw.split(',').filter((g): g is Group => (all as string[]).includes(g))
-  return new Set(on)
+  const hidden = new Set((ls.get(HIDDEN_KEY) ?? '').split(','))
+  return new Set(GROUPS.map((g) => g[0]).filter((g) => !hidden.has(g)))
 }
 
 const time = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -257,7 +287,12 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
     if (next.has(g)) next.delete(g)
     else next.add(g)
     setGroups(next)
-    ls.set(KINDS_KEY, [...next].join(','))
+    ls.set(
+      HIDDEN_KEY,
+      GROUPS.map((x) => x[0])
+        .filter((x) => !next.has(x))
+        .join(','),
+    )
   }
   return (
     <section className="block activity">
@@ -284,7 +319,7 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
         <p className="muted small">
           {all.length
             ? 'Nothing in the selected kinds.'
-            : 'Nothing yet – the hourly snapshots record level-ups, gear, enchants, skills, reputations, quests, mounts and achievements from now on.'}
+            : 'Nothing yet – the hourly snapshots record level-ups, gear, enchants, skills, reputations, quests, dungeons, mounts and achievements from now on.'}
         </p>
       ) : (
         byDay(shown).map((g) => (

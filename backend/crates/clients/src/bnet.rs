@@ -325,7 +325,7 @@ impl BnetClient {
         // portrait renders: optional (not every namespace serves them), never an error
         let r = self.get(http, &url("/character-media"), None).await?;
         out["media"] = if r.status == 200 { serde_json::from_slice(&r.body).unwrap_or(Value::Null) } else { Value::Null };
-        // history extras (reputations, quests, mounts, honor, achievements): optional, trimmed by `extra_of`
+        // history extras (reputations, quests, mounts, honor, achievements, dungeon statistics): optional, trimmed by `extra_of`
         let mut raw = serde_json::Map::new();
         for (key, sub) in [
             ("reputations", "/reputations"),
@@ -333,6 +333,7 @@ impl BnetClient {
             ("mounts", "/collections/mounts"),
             ("pvp", "/pvp-summary"),
             ("achievements", "/achievements"),
+            ("stats", "/achievements/statistics"),
         ] {
             let r = self.get(http, &url(sub), None).await?;
             if r.status == 200
@@ -353,7 +354,8 @@ impl BnetClient {
 }
 
 /// The history extras in compact form; a key is absent when its endpoint was not served (or empty for titles-like gaps):
-/// `rep` = [[faction, tier, tier name]], `quests` / `mounts` = [[id, name]], `hk`, `ach` = [[id, name, completed ms]].
+/// `rep` = [[faction, tier, tier name]], `quests` / `mounts` = [[id, name]], `hk`, `ach` = [[id, name, completed ms]],
+/// `dungeon` = see [`dungeon_of`].
 pub fn extra_of(raw: &Value) -> Value {
     let mut o = serde_json::Map::new();
     let pair = |x: &Value| json!([x["id"], x["name"]]);
@@ -378,7 +380,48 @@ pub fn extra_of(raw: &Value) -> Value {
                 .collect(),
         );
     }
+    if let Some(cats) = raw["stats"]["categories"].as_array() {
+        o.insert("dungeon".into(), dungeon_of(cats));
+    }
     Value::Object(o)
+}
+
+/// Every statistic (name, quantity) of the categories and their sub-categories.
+fn stats_flat(cats: &[Value], out: &mut Vec<(String, i64)>) {
+    for c in cats {
+        for s in c["statistics"].as_array().into_iter().flatten() {
+            if let (Some(n), Some(q)) = (s["name"].as_str(), s["quantity"].as_f64()) {
+                out.push((n.to_string(), q.round() as i64));
+            }
+        }
+        if let Some(sub) = c["sub_categories"].as_array() {
+            stats_flat(sub, out);
+        }
+    }
+}
+
+/// "Edwin VanCleef Kills (Deadmines)" -> ("Edwin VanCleef", "Deadmines"); the casing of "kills" varies.
+pub fn boss_stat(name: &str) -> Option<(String, String)> {
+    let at = name.to_ascii_lowercase().rfind(" kills (")?; // ASCII-only: byte offsets stay valid
+    let dungeon = name[at + 8..].strip_suffix(')')?;
+    let boss = name[..at].trim();
+    (!boss.is_empty() && !dungeon.is_empty()).then(|| (boss.to_string(), dungeon.to_string()))
+}
+
+/// The dungeon part of `/achievements/statistics`: `entered` (5-player dungeons), `raids`, `deaths` (in 5-player
+/// dungeons) and `bosses` = [[boss, dungeon, kills]].
+fn dungeon_of(cats: &[Value]) -> Value {
+    let mut all = Vec::new();
+    stats_flat(cats, &mut all);
+    let find = |n: &str| all.iter().find(|s| s.0.eq_ignore_ascii_case(n)).map(|s| s.1);
+    let bosses: Vec<Value> = all.iter().filter_map(|(n, q)| boss_stat(n).map(|(b, d)| json!([b, d, q]))).collect();
+    json!({
+        "entered": find("Total 5-player dungeons entered"),
+        "raids": find("Total 10-player raids entered").unwrap_or(0) + find("Total 25-player raids entered").unwrap_or(0)
+            + find("Total 40-player raids entered").unwrap_or(0) + find("Total 20-player raids entered").unwrap_or(0),
+        "deaths": find("Total deaths in 5-player dungeons"),
+        "bosses": bosses,
+    })
 }
 
 fn href(v: &Value, k: &str) -> Option<String> {
@@ -425,6 +468,22 @@ mod tests {
         );
         // endpoints not served: keys absent
         assert_eq!(extra_of(&json!({})), json!({}));
+        let stats = json!({"stats": {"categories": [
+            {"name": "Dungeons & Raids", "statistics": [
+                {"name": "Total 5-player dungeons entered", "quantity": 34.0},
+                {"name": "Total 10-player raids entered", "quantity": 1.0}],
+             "sub_categories": [{"name": "Boss Kills", "statistics": [
+                {"name": "Edwin VanCleef Kills (Deadmines)", "quantity": 2.0},
+                {"name": "High Inquisitor Whitemane kills (Scarlet Monastery)", "quantity": 1.0}]}]},
+            {"name": "Deaths", "sub_categories": [{"name": "Dungeons and Raids", "statistics": [
+                {"name": "Total deaths in 5-player dungeons", "quantity": 16.0}]}]},
+        ]}});
+        assert_eq!(
+            extra_of(&stats)["dungeon"],
+            json!({"entered": 34, "raids": 1, "deaths": 16, "bosses": [
+                ["Edwin VanCleef", "Deadmines", 2], ["High Inquisitor Whitemane", "Scarlet Monastery", 1]]})
+        );
+        assert_eq!(boss_stat("Bandages used"), None);
     }
 
     #[test]

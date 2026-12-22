@@ -18,6 +18,10 @@ export type HistEvent =
   | { k: 'achievement'; name: string; at: number }
   | { k: 'return'; days: number }
   | { k: 'hk'; to: number }
+  | { k: 'boss'; name: string; dungeon: string; count: number; first: boolean }
+  | { k: 'dungeons'; n: number }
+  | { k: 'raids'; n: number }
+  | { k: 'dungeon_deaths'; n: number }
 
 /** One reading of the fast-moving counters (added only when one of them moved). */
 export interface Pulse {
@@ -34,7 +38,7 @@ export interface Pulse {
 }
 
 /** Feed filter groups. */
-export const KIND_GROUP: Record<HistEvent['k'], 'progress' | 'gear' | 'prof' | 'world' | 'social'> = {
+export const KIND_GROUP: Record<HistEvent['k'], 'progress' | 'gear' | 'prof' | 'dungeon' | 'world' | 'social'> = {
   level: 'progress',
   spec: 'progress',
   achievement: 'progress',
@@ -49,6 +53,10 @@ export const KIND_GROUP: Record<HistEvent['k'], 'progress' | 'gear' | 'prof' | '
   mount: 'world',
   hk: 'world',
   return: 'social',
+  boss: 'dungeon',
+  dungeons: 'dungeon',
+  raids: 'dungeon',
+  dungeon_deaths: 'dungeon',
 }
 
 export interface HistEntry {
@@ -84,6 +92,54 @@ const DAY = 86400
 
 const QUEST_NAMES = 8
 
+/** Events of one day that merge into one feed line (null = never merged). First kills always stand alone. */
+function mergeKey(ev: HistEvent): string | null {
+  switch (ev.k) {
+    case 'quests':
+    case 'dungeons':
+    case 'raids':
+    case 'dungeon_deaths':
+      return ev.k
+    case 'boss':
+      return ev.first ? null : `boss|${ev.name}|${ev.dungeon}`
+    default:
+      return null
+  }
+}
+
+function mergeEv(a: HistEvent, b: HistEvent): HistEvent {
+  if (a.k === 'quests' && b.k === 'quests')
+    return { k: 'quests', n: a.n + b.n, names: [...a.names, ...b.names].slice(0, QUEST_NAMES) }
+  if ((a.k === 'dungeons' || a.k === 'raids' || a.k === 'dungeon_deaths') && b.k === a.k)
+    return { k: a.k, n: a.n + b.n }
+  return b // a repeat boss kill: the latest count
+}
+
+/** Normalized dungeon name for matching statistics to the dungeon list ("The Deadmines" = "Deadmines"). */
+export function dungeonKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/** Who killed which bosses, per dungeon (normalized key → member slug → [{boss, kills}]). */
+export function bossKills(
+  members: { slug: string; bosses?: [string, string, number][] }[],
+): Map<string, Map<string, { boss: string; kills: number }[]>> {
+  const out = new Map<string, Map<string, { boss: string; kills: number }[]>>()
+  for (const m of members)
+    for (const [boss, dungeon, kills] of m.bosses ?? []) {
+      if (kills <= 0) continue
+      const d = dungeonKey(dungeon)
+      const per = out.get(d) ?? new Map<string, { boss: string; kills: number }[]>()
+      per.set(m.slug, [...(per.get(m.slug) ?? []), { boss, kills }])
+      out.set(d, per)
+    }
+  return out
+}
+
 /**
  * Every event of the given logs, newest first (optionally only after `since`, epoch s). Achievements sit at their
  * completion time; a member's quest events of one day merge into one line.
@@ -95,20 +151,22 @@ export function feed(logs: { slug: string; log: HistLog }[], since = 0): FeedIte
       if (e.t <= since) return
       for (const ev of e.ev ?? []) out.push({ slug, t: e.t, ev, at })
     })
-    const quests = new Map<string, FeedItem>()
+    // one line per member and day for counters (quests, runs, deaths) and repeat kills of the same boss
+    const daily = new Map<string, FeedItem>()
     for (const p of log.pulse ?? []) {
       if (p.t <= since) continue
       for (const ev of p.ev ?? []) {
-        if (ev.k === 'quests') {
-          const day = dayKey(p.t)
-          const q = quests.get(day)
-          if (q && q.ev.k === 'quests') {
-            q.ev = { k: 'quests', n: q.ev.n + ev.n, names: [...q.ev.names, ...ev.names].slice(0, QUEST_NAMES) }
-            q.t = p.t
+        const key = mergeKey(ev)
+        if (key) {
+          const k = `${dayKey(p.t)}|${key}`
+          const it = daily.get(k)
+          if (it) {
+            it.ev = mergeEv(it.ev, ev)
+            it.t = p.t
           } else {
-            const it: FeedItem = { slug, t: p.t, ev: { ...ev }, at: -1 }
-            quests.set(day, it)
-            out.push(it)
+            const fresh: FeedItem = { slug, t: p.t, ev: { ...ev }, at: -1 }
+            daily.set(k, fresh)
+            out.push(fresh)
           }
         } else {
           const t = ev.k === 'achievement' && ev.at > 0 && ev.at <= p.t ? ev.at : p.t

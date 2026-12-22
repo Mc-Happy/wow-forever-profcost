@@ -58,6 +58,8 @@ export interface Character {
   /** full-body render (transparent PNG), when Blizzard has one */
   renderUrl: string | null
   fetchedAt: number
+  /** boss kills from Blizzard's statistics: [boss, dungeon, kills] (absent in older bundles) */
+  bosses?: [string, string, number][]
 }
 
 const RANGED_INV = new Set(['RANGED', 'RANGEDRIGHT', 'THROWN'])
@@ -148,6 +150,7 @@ export function parseCharacter(j: CharacterJson): Character {
     avatarUrl: media(j, 'avatar') ?? media(j, 'inset'),
     renderUrl: media(j, 'main-raw') ?? media(j, 'main'),
     fetchedAt: j.fetchedAt,
+    ...(j.extra?.dungeon?.bosses ? { bosses: j.extra.dungeon.bosses } : {}),
   }
 }
 

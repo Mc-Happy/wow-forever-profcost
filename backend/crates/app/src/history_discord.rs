@@ -45,6 +45,11 @@ pub fn line(e: &Event) -> Option<String> {
         Event::Achievement { name, .. } => format!("achievement: **{name}**"),
         Event::Return { days } => format!("is back after {days} days away 👋"),
         Event::Hk { to } => format!("{to} honorable kills ⚔"),
+        Event::Boss { name, dungeon, first: true, .. } => format!("killed **{name}** ({dungeon}) ⚔ first kill!"),
+        Event::Boss { name, dungeon, count, .. } => format!("killed {name} ({dungeon}) ×{count} total"),
+        Event::Dungeons { n } => format!("ran {n} dungeon{}", if *n == 1 { "" } else { "s" }),
+        Event::Raids { n } => format!("ran {n} raid{}", if *n == 1 { "" } else { "s" }),
+        Event::DungeonDeaths { .. } => return None,
     })
 }
 
@@ -147,6 +152,10 @@ mod tests {
             ("Selene Brightoak".into(), vec![Event::Level { from: 39, to: 40, milestone: Some("mount".into()) }]),
         ]);
         assert_eq!(m, vec!["**Selene Brightoak**\n• reached level **40** 🐎 mount time!\n".to_string()]);
+        let boss = |first| Event::Boss { name: "Edwin VanCleef".into(), dungeon: "Deadmines".into(), count: 3, first };
+        assert_eq!(line(&boss(true)).unwrap(), "killed **Edwin VanCleef** (Deadmines) ⚔ first kill!");
+        assert_eq!(line(&boss(false)).unwrap(), "killed Edwin VanCleef (Deadmines) ×3 total");
+        assert_eq!(line(&Event::DungeonDeaths { n: 2 }), None);
         let many: Vec<(String, Vec<Event>)> = (0..40).map(|i| (format!("Selene Brightoak {i}"), ev.clone())).collect();
         let m = messages(&many);
         assert!(m.len() > 1 && m.iter().all(|x| x.len() <= MAX_LEN));

@@ -331,6 +331,11 @@ tr.audit-wrong td:first-child {
 .act-mount .act-icon {
   color: #e7c35a;
 }
+.act-boss .act-icon,
+.act-dungeons .act-icon,
+.act-raids .act-icon {
+  color: #e08f6a;
+}
 .act-rep .act-icon,
 .act-return .act-icon {
   color: #7fc6e0;
@@ -466,6 +471,16 @@ tr.audit-wrong td:first-child {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ivory-2);
+}
+.dg-kills {
+  padding: 0 16px 10px;
+}
+.dg-killed {
+  margin-left: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  color: #7fd18b;
 }
 .dg-boss h4 + .dg-tiles {
   margin-top: 0;

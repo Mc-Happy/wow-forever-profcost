@@ -15,6 +15,7 @@ import {
   type DungeonInfo,
   type Drop,
 } from '../../domain/dungeons'
+import { bossKills, dungeonKey } from '../../domain/history'
 import { GQ_CURSEFORGE, GQ_PINNED, GQ_REPO, GQ_SLOT_LABEL, slotUpgrades, type GqData } from '../../domain/gearquest'
 import { useCharGq, useGq } from '../../state/gearquest'
 import { ls } from '../../state/storage'
@@ -214,16 +215,52 @@ const levelsText = (r: DungeonRank) =>
     ? `drops for levels ${r.info.lo === r.info.hi ? r.info.lo : `${r.info.lo}–${r.info.hi}`}${r.info.raid ? ' · raid' : ''}`
     : ''
 
+type Kills = Map<string, { boss: string; kills: number }[]>
+
+/** "Bosses killed: Missalot 3 · Paladyn 1" (from Blizzard's statistics), the bosses in the tooltip. */
+function KillLine({ kills, chars }: { kills: Kills | undefined; chars: Map<string, Character> }) {
+  if (!kills?.size) return null
+  return (
+    <div className="dg-kills small">
+      <span className="muted">Bosses killed:</span>{' '}
+      {[...kills].map(([slug, ks], i) => {
+        const c = chars.get(slug)
+        return (
+          <span key={slug} data-tip-text={ks.map((k) => `${k.boss} ×${k.kills}`).join(' · ')}>
+            {i ? <span className="muted"> · </span> : null}
+            <span style={{ color: c ? classColor(c.classId) : undefined }}>{firstName(c)}</span> {ks.length}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Members who killed a boss (names matched loosely: GearQuest and Blizzard spell some bosses differently). */
+function bossKillers(kills: Kills | undefined, boss: string, chars: Map<string, Character>): string {
+  if (!kills) return ''
+  const want = dungeonKey(boss)
+  const who: string[] = []
+  for (const [slug, ks] of kills) {
+    const k = ks.find((x) => dungeonKey(x.boss) === want)
+    if (k) who.push(`${firstName(chars.get(slug))}${k.kills > 1 ? ` ×${k.kills}` : ''}`)
+  }
+  return who.join(', ')
+}
+
 function DungeonCard({
   r,
   chars,
   open,
   toggle,
+  kills,
 }: {
   r: DungeonRank
   chars: Map<string, Character>
   open: boolean
   toggle: () => void
+  /** member slug → bosses killed in this dungeon */
+  kills?: Kills
 }) {
   const { who, toggle: pick } = useContext(Pick)
   const mineGain = who ? (r.members.find((m) => m.slug === who)?.slots ?? 0) : 1
@@ -286,11 +323,17 @@ function DungeonCard({
           })}
         </span>
       </div>
+      <KillLine kills={kills} chars={chars} />
       {open ? (
         <div className="dg-body">
           {r.bosses.map((b) => (
             <section key={b.boss} className="dg-boss">
-              <h4>{b.boss}</h4>
+              <h4>
+                {b.boss}
+                {bossKillers(kills, b.boss, chars) ? (
+                  <span className="dg-killed small"> ✓ killed by {bossKillers(kills, b.boss, chars)}</span>
+                ) : null}
+              </h4>
               <Tiles drops={b.drops} chars={chars} />
             </section>
           ))}
@@ -375,6 +418,7 @@ export function Dungeons() {
     [],
   )
   const chars = useMemo(() => new Map(list.map((c) => [c.slug, c])), [list])
+  const kills = useMemo(() => bossKills(list), [list])
   const live = list.map((c) => per.get(c.slug))
   const ready = live.filter((v) => v?.drops)
   const datas = [...new Set(ready.map((v) => v!.d!))]
@@ -515,7 +559,14 @@ export function Dungeons() {
         ) : ranks.length ? (
           <div className="dg-list">
             {ranks.map((r) => (
-              <DungeonCard key={r.name} r={r} chars={chars} open={open.has(r.name)} toggle={() => toggle(r.name)} />
+              <DungeonCard
+                key={r.name}
+                r={r}
+                chars={chars}
+                open={open.has(r.name)}
+                toggle={() => toggle(r.name)}
+                kills={kills.get(dungeonKey(r.name))}
+              />
             ))}
           </div>
         ) : ready.length ? (
