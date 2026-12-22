@@ -64,6 +64,8 @@ pub struct QuestieDb {
     /// area id → name, from the comments of QuestieDB's `areaIdToUiMapId.lua` (cached as `## Z-<id>: name` lines)
     zones: HashMap<i64, String>,
     pub version: String,
+    /// `quest_levels()`, built on first use
+    levels: std::sync::OnceLock<Value>,
 }
 
 impl std::fmt::Debug for QuestieDb {
@@ -119,7 +121,7 @@ impl QuestieDb {
             };
             meta.insert(k.to_string(), value);
         }
-        QuestieDb { meta, zones, version }
+        QuestieDb { meta, zones, version, levels: std::sync::OnceLock::new() }
     }
 
     /// QuestieDB's name for an area (dungeons and sub-zones Blizzard's quest areas lack).
@@ -381,6 +383,100 @@ impl QuestieDb {
         }
         Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
+}
+
+/// Alliance / Horde race bits (`races` bitmask, bit = race id - 1): Human 1, Dwarf 3, Night Elf 4, Gnome 7 /
+/// Orc 2, Undead 5, Tauren 6, Troll 8.
+const ALLIANCE_RACES: i64 = 1 | 1 << 2 | 1 << 3 | 1 << 6;
+const HORDE_RACES: i64 = 1 << 1 | 1 << 4 | 1 << 5 | 1 << 7;
+
+/// 1 = Alliance only, 2 = Horde only, 0 = both (or unknown).
+fn side_of(races: i64) -> i64 {
+    match (races & ALLIANCE_RACES != 0, races & HORDE_RACES != 0) {
+        (true, false) => 1,
+        (false, true) => 2,
+        _ => 0,
+    }
+}
+
+/// One quest's level facts for the chain walk.
+struct Lv {
+    ql: i64,
+    rl: i64,
+    side: i64,
+    /// any one of these first
+    pre: Vec<i64>,
+    /// all of these first
+    pre_all: Vec<i64>,
+}
+
+impl QuestieDb {
+    fn lv(&self, id: i64) -> Option<(String, Lv)> {
+        let r = self.row("Quest", id, &[Q_PRE_GROUP, Q_PRE_SINGLE])?;
+        let ids = |k: &str| -> Vec<i64> { r.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).collect() };
+        let n = |k: &str| r.get(k).and_then(Value::as_i64).unwrap_or(0);
+        let name = r.get(Q_NAME)?.as_str()?.to_string();
+        let rl = n(Q_REQ_LEVEL).max(0);
+        // scaling quests have ql -1: fall back to the required level
+        let ql = if n(Q_LEVEL) > 0 { n(Q_LEVEL) } else { rl };
+        Some((name, Lv { ql, rl, side: side_of(n(Q_RACES)), pre: ids(Q_PRE_SINGLE), pre_all: ids(Q_PRE_GROUP) }))
+    }
+
+    /// Every quest by name: `{"<name>": [[id, ql, rl, chainQl, steps, side], …]}` where `chainQl` is the highest quest
+    /// level on the way to it (the quest itself and its prerequisites: the easiest of "any one of", every "all of"),
+    /// `steps` the quests on that way (1 = no prerequisites) and `side` 0 both / 1 Alliance / 2 Horde.
+    pub fn quest_levels(&self) -> &Value {
+        self.levels.get_or_init(|| self.build_levels())
+    }
+
+    fn build_levels(&self) -> Value {
+        let mut ids: Vec<i64> =
+            self.meta.keys().filter_map(|k| k.strip_prefix("Quest-")?.strip_suffix("-S")?.parse::<i64>().ok()).collect();
+        ids.sort_unstable();
+        let lvs: HashMap<i64, (String, Lv)> = ids.iter().filter_map(|&id| Some((id, self.lv(id)?))).collect();
+        let mut memo: HashMap<i64, (i64, i64)> = HashMap::new();
+        let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for &id in &ids {
+            let Some((name, l)) = lvs.get(&id) else { continue };
+            let (cq, steps) = chain(id, &lvs, &mut memo, &mut BTreeSet::new(), 0);
+            out.entry(name.clone()).or_default().push(json!([id, l.ql, l.rl, cq, steps, l.side]));
+        }
+        json!(out)
+    }
+}
+
+/// (highest quest level, quests) on the way to `id`; a cycle or the depth limit stops the walk there.
+fn chain(
+    id: i64,
+    lvs: &HashMap<i64, (String, Lv)>,
+    memo: &mut HashMap<i64, (i64, i64)>,
+    path: &mut BTreeSet<i64>,
+    depth: usize,
+) -> (i64, i64) {
+    if let Some(&v) = memo.get(&id) {
+        return v;
+    }
+    let Some((_, l)) = lvs.get(&id) else { return (0, 0) };
+    if depth >= CHAIN_DEPTH || !path.insert(id) {
+        return (l.ql, 1);
+    }
+    let (mut cq, mut steps) = (l.ql, 0);
+    // all of: the hardest and every quest of them
+    for &p in &l.pre_all {
+        let (q, s) = chain(p, lvs, memo, path, depth + 1);
+        cq = cq.max(q);
+        steps += s;
+    }
+    // any one of: the easiest known option
+    let best = l.pre.iter().filter(|p| lvs.contains_key(p)).map(|&p| chain(p, lvs, memo, path, depth + 1)).min_by_key(|&(q, s)| (q, s));
+    if let Some((q, s)) = best {
+        cq = cq.max(q);
+        steps += s;
+    }
+    path.remove(&id);
+    let v = (cq, steps + 1);
+    memo.insert(id, v);
+    v
 }
 
 fn round2(x: f64) -> f64 {
@@ -680,6 +776,32 @@ mod tests {
         let trimmed = QuestieDb::trim(&toc());
         assert!(trimmed.contains("X-Quest-1-S-2") && trimmed.contains("X-Item-5-S") && !trimmed.contains("X-Item-5-3"));
         assert_eq!(QuestieDb::parse(&trimmed).quest(2), db.quest(2));
+    }
+
+    #[test]
+    fn quest_levels_follow_chains() {
+        let db = QuestieDb::parse(&toc());
+        // quest 2 (ql 13) needs quest 1 (ql 12): chain level 13, two steps
+        let v = db.quest_levels();
+        assert_eq!(v["First"], json!([[1, 12, 10, 12, 1, 0]]));
+        assert_eq!(v["Second"], json!([[2, 13, 11, 13, 2, 0]]));
+        assert_eq!((side_of(77), side_of(178), side_of(255), side_of(0)), (1, 2, 0, 0));
+        // any-one-of takes the easiest, all-of the hardest; a cycle stops
+        let lv = |ql: i64, pre: Vec<i64>, pre_all: Vec<i64>| (String::new(), Lv { ql, rl: 0, side: 0, pre, pre_all });
+        let lvs: HashMap<i64, (String, Lv)> = [
+            (10, lv(30, vec![], vec![])),
+            (11, lv(20, vec![], vec![])),
+            (12, lv(25, vec![10, 11], vec![])),
+            (13, lv(22, vec![], vec![10, 11])),
+            (14, lv(5, vec![15], vec![])),
+            (15, lv(6, vec![14], vec![])),
+        ]
+        .into_iter()
+        .collect();
+        let mut memo = HashMap::new();
+        assert_eq!(chain(12, &lvs, &mut memo, &mut BTreeSet::new(), 0), (25, 2));
+        assert_eq!(chain(13, &lvs, &mut memo, &mut BTreeSet::new(), 0), (30, 3));
+        assert_eq!(chain(14, &lvs, &mut memo, &mut BTreeSet::new(), 0).0, 6);
     }
 
     #[test]

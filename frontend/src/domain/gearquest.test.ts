@@ -353,6 +353,32 @@ describe('upgrades', () => {
     expect(slots.find((s) => s.gqSlot === 'Finger')!.baseline).toBe(0)
   })
 
+  it('a keep filter drops rows, re-picks the best and counts what it hid (gear score unchanged)', () => {
+    const before = gearScore(ctx(c), c, new Map()).score
+    const up = slotUpgrades(ctx(c), c, new Map(), 35, (_p, f) => f?.sourceType !== 'boss_drop')
+    const chest = up.find((s) => s.gqSlot === 'Chest')!
+    expect(chest.rows.map((u) => u.pick.id)).toEqual([1001, 1002])
+    expect(chest.hidden).toBe(1)
+    expect(up.find((s) => s.gqSlot === 'Finger')!.hidden).toBe(0)
+    expect(slots.find((s) => s.gqSlot === 'Chest')!.hidden).toBe(0)
+    expect(gearScore(ctx(c), c, new Map()).score).toBe(before)
+  })
+
+  it('reads reqRep and pvpRank from the item facts', () => {
+    const d = readGqData(
+      'Hunter',
+      files({
+        'Data.Hunter.generated.lua': CLASS_FILE.replace(
+          'npc="Vendor A"}',
+          'npc="Vendor A",reqRep={{"Timbermaw Hold","Honored"}},pvpRank="Sergeant (Rank 3)"}',
+        ),
+      }),
+      'x',
+    )
+    expect(d.facts.get(1001)).toMatchObject({ reqRep: ['Timbermaw Hold', 'Honored'], pvpRank: 'Sergeant (Rank 3)' })
+    expect(d.facts.get(1002)!.reqRep).toBeUndefined()
+  })
+
   it('weapons with a two-hander worn: a one-hander comes with its best partner', () => {
     const w = char([gear('MAIN_HAND', 3001, { inv: 'TWOHWEAPON' })])
     const up = slotUpgrades(ctx(w), w, new Map())

@@ -16,6 +16,7 @@ const files: Record<string, unknown> = {
   'tracker/stats.json': { '5': { soldPerDay: 1 } },
   'wh/catalog/171.json': { catalog: { version: 1 } },
   'wh/guides/171/2.json': { guides: [] },
+  'questie/levels.json': { source: 'QuestieDB', quests: {} },
 }
 const src = new StaticSource('b', async (rel) => (rel in files ? JSON.stringify(files[rel]) : null))
 
@@ -31,6 +32,9 @@ describe('StaticSource maps backend routes to snapshot files', () => {
   it('tracker stats subset, register is a no-op', async () => {
     expect(await src.getJSON('/tracker/stats?ids=5,7')).toEqual({ '5': { soldPerDay: 1 }, '7': null })
     expect(await src.getJSON('/tracker/register?ids=5')).toEqual({ tracked: 0, new: 0, enabled: false })
+  })
+  it('QuestieDB quest levels', async () => {
+    expect(await src.getJSON('/questie/levels')).toEqual({ source: 'QuestieDB', quests: {} })
   })
   it('wowhead files, guides by manifest, misses are 404', async () => {
     expect(await src.getJSON('/wh/catalog?skill=171')).toEqual({ catalog: { version: 1 } })

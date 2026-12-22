@@ -36,7 +36,25 @@ import {
   type Upgrade,
 } from '../../domain/gearquest'
 import { store } from '../../domain/store'
-import { loadPrices } from '../../services/loaders'
+import { dungeonCatalogue, dungeonOfQuest } from '../../domain/dungeons'
+import {
+  BLOCKER_LABEL,
+  BLOCKER_TIP,
+  BLOCKERS,
+  blockersOf,
+  DEFAULT_FILTER,
+  isDefaultFilter,
+  KIND_LABEL,
+  reachOf,
+  readFilter,
+  SOURCE_KINDS,
+  sourceKind,
+  type BlockerHit,
+  type GearFilter,
+  type SourceKind,
+} from '../../domain/gearSource'
+import { loadInfos, loadPrices } from '../../services/loaders'
+import { loadQuestLevels, questRec, questRows, type QuestLevels } from '../../services/questLevels'
 import { useApp } from '../../state/app'
 import { useCharacter } from '../../state/character'
 import { useCharGq, useGq, type CharGq } from '../../state/gearquest'
@@ -53,7 +71,11 @@ import { ls } from '../../state/storage'
 import { useSortable } from '../useSortable'
 import { WatchStar } from '../watch/WatchStar'
 
+/** Nothing switched off and nothing hidden: the lists as they are. */
+const isDefaultFilterOff = (g: GearFilter) => !g.off.length && !g.hide.length
+
 const SHOWN_KEY = 'profcost.gqShown'
+const FILTER_KEY = 'profcost.gqFilter'
 const slotName = (s: string) => GQ_SLOT_LABEL[s] ?? s
 const pts = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1))
 const tier = (i: number) => (i >= 76 ? 'legend' : i >= 51 ? 'great' : i >= 26 ? 'fair' : 'low')
@@ -142,14 +164,51 @@ function Strip({ life, level }: { life: Staying; level: number }) {
 const samePick = (a: { pick: GqPick } | null | undefined, b: { pick: GqPick } | null | undefined) =>
   !!a && !!b && a.pick.id === b.pick.id && (a.pick.suffix ?? '') === (b.pick.suffix ?? '')
 
-function Source({ f }: { f: GqFact | null }) {
+// ---------------------------------------------------------------- sources: kind, blockers, level hints (whole tab)
+
+interface SrcInfo {
+  kind: (id: number, f: GqFact | null) => SourceKind
+  blockers: (id: number, f: GqFact | null) => BlockerHit[]
+  hint: (id: number, f: GqFact | null) => { text: string; tip: string } | null
+}
+const SrcCtx = createContext<SrcInfo | null>(null)
+
+/** Where the item comes from, its required level, a higher recommended level and what blocks it. */
+function Source({ f, id }: { f: GqFact | null; id: number }) {
+  const info = useContext(SrcCtx)
   if (!f) return <span className="muted small">–</span>
   const where = [f.zone, f.npc ?? f.questName].filter(Boolean).join(' · ')
+  const kind = info?.kind(id, f)
+  const hint = info?.hint(id, f)
+  const blocks = info?.blockers(id, f) ?? []
   return (
-    <span className="gq-src" data-tip-text={f.instructions || undefined}>
-      <span className={`gq-src-tag src-${f.sourceType}`}>{SOURCE_LABEL[f.sourceType] ?? f.sourceType}</span>
-      {where ? <span className="small muted"> {where}</span> : null}
-    </span>
+    <>
+      <span className="gq-src" data-tip-text={f.instructions || undefined}>
+        <span className={`gq-src-tag src-${f.sourceType}${kind ? ` kind-${kind}` : ''}`}>
+          {kind ? KIND_LABEL[kind] : (SOURCE_LABEL[f.sourceType] ?? f.sourceType)}
+        </span>
+        {where ? <span className="small muted"> {where}</span> : null}
+      </span>
+      {f.reqLevel ? <span className="muted"> · req. {f.reqLevel}</span> : null}
+      {hint ? (
+        <>
+          {' '}
+          <span className="gq-rec" data-tip-text={hint.tip}>
+            {hint.text}
+          </span>
+        </>
+      ) : null}
+      {blocks
+        .filter((b) => b.kind !== 'raid')
+        .map((b) => (
+          <span key={b.kind}>
+            {' '}
+            <span className="gq-block" data-tip-text={BLOCKER_TIP[b.kind]}>
+              {b.why}
+            </span>
+          </span>
+        ))}
+    </>
   )
 }
 
@@ -182,6 +241,7 @@ function WeakSlot({ r, up, cat }: { r: BarRow; up: SlotUpgrades | undefined; cat
   const icon = g ? store.infos.get(g.id)?.icon : null
   const best = up?.rows.find((u) => u.delta > 0.005 && !up.worn.some((w) => w.gear.id === u.pick.id))
   const bestAh = useAh(best?.pick.id ?? 0)
+  const src = useContext(SrcCtx)
   const lt = up?.longTerm && !samePick(up.longTerm, best) ? up.longTerm : null
   const info = [
     g ? `${g.name}: index ${r.index}/100` : `${slotName(r.gqSlot)} is empty (counts 0)`,
@@ -189,8 +249,10 @@ function WeakSlot({ r, up, cat }: { r: BarRow; up: SlotUpgrades | undefined; cat
     r.worn && g ? `${pts(r.worn.score)} pts` : null,
     r.worn?.source === 'tooltip' ? 'scored from Wowhead (estimate)' : null,
     best
-      ? `best upgrade: ${cat.items[best.pick.id]?.name ?? '#' + best.pick.id} +${pts(best.delta)} (${SOURCE_LABEL[best.fact?.sourceType ?? ''] ?? 'unknown source'}${best.fact?.zone ? `, ${best.fact.zone}` : ''})`
-      : 'nothing better in the list',
+      ? `best upgrade: ${cat.items[best.pick.id]?.name ?? '#' + best.pick.id} +${pts(best.delta)} (${src ? KIND_LABEL[src.kind(best.pick.id, best.fact)] : (SOURCE_LABEL[best.fact?.sourceType ?? ''] ?? 'unknown source')}${best.fact?.zone ? `, ${best.fact.zone}` : ''})`
+      : up?.hidden
+        ? `nothing reachable beats it (${up.hidden} hidden by the filters)`
+        : 'nothing better in the list',
     best && bestAh ? `AH ${shortPrice(bestAh.price)}` : null,
     lt
       ? `long-term: ${cat.items[lt.pick.id]?.name ?? '#' + lt.pick.id}, ${lt.life.levels} levels from ${lt.life.from}`
@@ -322,8 +384,7 @@ function UpgradeLine({ u, cat, longTerm }: { u: Upgrade; cat: ItemsLike; longTer
         </span>
       ) : null}
       <div className="small">
-        <Source f={u.fact} />
-        {u.fact && u.fact.reqLevel ? <span className="muted"> · req. {u.fact.reqLevel}</span> : null}
+        <Source f={u.fact} id={u.pick.id} />
       </div>
     </div>
   )
@@ -408,8 +469,7 @@ function PopItem({ u, cat, level, lt }: { u: Upgrade; cat: ItemsLike; level: num
           </div>
         ) : null}
         <div className="small">
-          <Source f={u.fact} />
-          {u.fact?.reqLevel ? <span className="muted"> · req. {u.fact.reqLevel}</span> : null}
+          <Source f={u.fact} id={u.pick.id} />
         </div>
         {u.fact?.instructions ? <div className="small muted gq-pop-how">{u.fact.instructions}</div> : null}
         <div className="gq-pop-life small">
@@ -560,7 +620,11 @@ function SlotPop({
           ))}
         </ol>
       ) : (
-        <p className="small muted gq-pop-none">Best in slot for this level: nothing in the list beats it.</p>
+        <p className="small muted gq-pop-none">
+          {s.hidden
+            ? `Nothing your filters allow beats it (${s.hidden} hidden by the filters).`
+            : 'Best in slot for this level: nothing in the list beats it.'}
+        </p>
       )}
       <div className="gq-pop-sep">
         <span data-tip="gqLongTerm">⏳ Long-term</span>
@@ -591,7 +655,8 @@ function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike;
         <b>{slotName(s.gqSlot)}</b>
         <span className="muted small">
           {' '}
-          · top {list.length} of {s.rows.length} for this level · gain over{' '}
+          · top {list.length} of {s.rows.length} for this level
+          {s.hidden ? ` (${s.hidden} hidden by the filters)` : ''} · gain over{' '}
           {s.worn.length ? `what you wear (${pts(s.baseline)} pts)` : 'an empty slot'}
         </span>
       </div>
@@ -632,8 +697,7 @@ function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike;
                   </span>
                 ) : null}
                 <div className="small">
-                  <Source f={u.fact} />
-                  {u.fact?.reqLevel ? <span className="muted"> · req. {u.fact.reqLevel}</span> : null}
+                  <Source f={u.fact} id={u.pick.id} />
                   {u.fact?.instructions ? <span className="muted"> · {u.fact.instructions}</span> : null}
                 </div>
               </div>
@@ -665,8 +729,7 @@ function SlotDetail({ s, cat, shown, level }: { s: SlotUpgrades; cat: ItemsLike;
               </b>
               <AhChip pick={lt.pick} star cat={cat} />
               <div className="small">
-                <Source f={lt.fact} />
-                {lt.fact?.reqLevel ? <span className="muted"> · req. {lt.fact.reqLevel}</span> : null}
+                <Source f={lt.fact} id={lt.pick.id} />
                 {lt.fact?.instructions ? <span className="muted"> · {lt.fact.instructions}</span> : null}
               </div>
             </div>
@@ -835,7 +898,9 @@ function SlotTable({
                   {best ? (
                     <UpgradeLine u={best} cat={cat} longTerm={samePick(best, s.longTerm)} />
                   ) : (
-                    <span className="muted">best in slot for this level</span>
+                    <span className="muted">
+                      {s.hidden ? `nothing reachable beats it · ${s.hidden} hidden` : 'best in slot for this level'}
+                    </span>
                   )}
                   {s.longTerm && !samePick(best, s.longTerm) ? <LongTermLine u={s.longTerm} cat={cat} /> : null}
                 </td>
@@ -978,10 +1043,105 @@ export function GearTab() {
 
   const level = char ? Math.min(60, char.level + lvlOffset) : 0
   const cat = useMemo(() => (gq.d ? factsCat(gq.d) : { items: {} }), [gq.d])
-  const slots = useMemo(
+  // every list row (the auction house table: whatever is listed can be bought)
+  const allSlots = useMemo(
     () => (char && gq.ctx && gq.score ? slotUpgrades(gq.ctx, char, gq.tips, level) : []),
     [char, gq.ctx, gq.score, gq.tips, level],
   )
+
+  // source filters: QuestieDB quest levels, binding of crafted items the character can't make
+  const [filter, setFilterState] = useState<GearFilter>(() => readFilter(ls.get(FILTER_KEY)))
+  const setFilter = (g: GearFilter) => {
+    setFilterState(g)
+    ls.set(FILTER_KEY, JSON.stringify(g))
+  }
+  const [qlv, setQlv] = useState<QuestLevels | null>(null)
+  useEffect(() => {
+    let live = true
+    void loadQuestLevels(source()).then((t) => live && setQlv(t))
+    return () => {
+      live = false
+    }
+  }, [dataVersion])
+  const [infoVer, setInfoVer] = useState(0)
+  useEffect(() => {
+    if (!char) return
+    const mine = new Set(char.professions.map((p) => p.name))
+    const ids = new Set<number>()
+    for (const s of allSlots)
+      for (const u of [...s.rows, ...(s.longTerm ? [s.longTerm] : [])])
+        if (u.fact?.sourceType === 'profession' && u.fact.profession && !mine.has(u.fact.profession)) ids.add(u.pick.id)
+    const todo = [...ids].filter((id) => !store.infos.has(id))
+    if (!todo.length) return
+    let live = true
+    void loadInfos(source(), todo).then(() => live && setInfoVer((v) => v + 1))
+    return () => {
+      live = false
+    }
+  }, [allSlots, char])
+  const src = useMemo<SrcInfo | null>(() => {
+    const d = gq.d
+    if (!d || !char || infoVer < 0) return null // infoVer: the binding of crafted items arrived (read from the store)
+    const dungeons = dungeonCatalogue([d])
+    const names = [...dungeons.keys()]
+    const instances = new Set(names)
+    const reach = reachOf(
+      char,
+      (id) => (store.infos.has(id) ? (store.infos.get(id)?.bop ?? undefined) : undefined),
+      (name) => questRows(qlv, name, char.faction)?.map((r) => r[0]) ?? null,
+    )
+    const kinds = new Map<number, SourceKind>()
+    const blocks = new Map<number, BlockerHit[]>()
+    const kind = (id: number, f: GqFact | null) => {
+      let k = kinds.get(id)
+      if (!k) kinds.set(id, (k = sourceKind(f, id, d, instances)))
+      return k
+    }
+    return {
+      kind,
+      blockers: (id, f) => {
+        let b = blocks.get(id)
+        if (!b) blocks.set(id, (b = blockersOf(f, id, kind(id, f), reach)))
+        return b
+      },
+      hint: (id, f) => {
+        if (!f) return null
+        const k = kind(id, f)
+        const req = f.reqLevel || 0
+        if (k === 'quest' || k === 'dungeonQuest' || k === 'raid') {
+          const r = questRec(qlv, f.questName, char.faction)
+          const at = r ? Math.max(r.ql, r.chainQl) : 0
+          if (r && at >= req + 3)
+            return {
+              text: `⚑ rec. ${at}`,
+              tip:
+                `Quest level ${r.ql}${r.rl ? `, can be taken from level ${r.rl}` : ''}` +
+                (r.steps > 1 ? `; ${r.steps}-quest chain, its hardest step is level ${r.chainQl}` : '') +
+                ` – recommended around level ${at} although the item needs ${req || '–'} (QuestieDB)`,
+            }
+          if (r && k === 'quest') return null
+        }
+        if (k === 'dungeonDrop' || k === 'dungeonQuest' || k === 'raid') {
+          const z = f.zone && dungeons.has(f.zone) ? f.zone : dungeonOfQuest(f, names)
+          const b = z ? dungeons.get(z) : undefined
+          if (b && b.hi >= req + 5)
+            return {
+              text: `${b.raid ? 'raid' : 'dungeon'} ~${b.lo}–${b.hi}`,
+              tip: `${z}: most of its drops need levels ${b.lo}–${b.hi}, the range groups usually run it in`,
+            }
+        }
+        return null
+      },
+    }
+  }, [gq.d, char, qlv, infoVer])
+  const slots = useMemo(() => {
+    if (!char || !gq.ctx || !gq.score) return []
+    if (!src || isDefaultFilterOff(filter)) return allSlots
+    const keep = (p: GqPick, f: GqFact | null) =>
+      !filter.off.includes(src.kind(p.id, f)) && !src.blockers(p.id, f).some((b) => filter.hide.includes(b.kind))
+    return slotUpgrades(gq.ctx, char, gq.tips, level, keep)
+  }, [char, gq.ctx, gq.score, gq.tips, level, src, filter, allSlots])
+  const hiddenTotal = slots.reduce((n, s) => n + s.hidden, 0)
   // the upgrade card of a clicked paper-doll slot (closes when the character, spec or level changes)
   const popKey = `${char?.slug}|${gq.ctx?.spec.id}|${level}`
   const [popAt, setPop] = useState<{ slot: string; el: HTMLElement; key: string } | null>(null)
@@ -1007,146 +1167,212 @@ export function GearTab() {
 
   return (
     <PricesCtx.Provider value={prices}>
-      <div className="char-hub gear-hub">
-        <PaperDoll
-          char={char}
-          itemLevels={null}
-          badges={badges}
-          center={center}
-          onSlot={(slot, el) => setPop(pop?.slot === slot ? null : { slot, el, key: popKey })}
-          activeSlot={pop?.slot ?? null}
-          clickable={clickable}
-        />
-        {pop && popSlot ? (
-          <SlotPop
-            key={pop.slot}
-            anchor={pop.el}
-            s={popSlot}
-            row={gq.score?.rows.find((r) => r.slot === pop.slot)}
-            cat={cat}
-            level={level}
-            onClose={closePop}
+      <SrcCtx.Provider value={src}>
+        <div className="char-hub gear-hub">
+          <PaperDoll
+            char={char}
+            itemLevels={null}
+            badges={badges}
+            center={center}
+            onSlot={(slot, el) => setPop(pop?.slot === slot ? null : { slot, el, key: popKey })}
+            activeSlot={pop?.slot ?? null}
+            clickable={clickable}
           />
-        ) : null}
-        <section className="block panel-head">
-          <div className="ph-top">
-            <h2>
-              <span className="kicker">Character · gear</span>
-              Gear score{' '}
-              <span data-tip="gqScore" className="info" tabIndex={0}>
-                ⓘ
-              </span>
-            </h2>
-          </div>
-          <p className="ph-desc">
-            Your worn gear against the best pieces for your class, spec and level, from the GearQuest Forever addon.
-          </p>
-          <div className="ph-row">
-            <span className="ph-label">Options</span>
-            <div className="ph-fields">
-              {gq.d && gq.ctx ? (
-                <label data-tip-text="The spec the lists are ranked for (starts from your talent tree with the most points)">
-                  Spec{' '}
-                  <select
-                    value={gq.ctx.spec.id}
-                    onChange={(e) => setSpec(char.slug, e.target.value)}
-                    aria-label="Spec to rank gear for"
-                  >
-                    {gqSpecChoices(gq.d).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
+          {pop && popSlot ? (
+            <SlotPop
+              key={pop.slot}
+              anchor={pop.el}
+              s={popSlot}
+              row={gq.score?.rows.find((r) => r.slot === pop.slot)}
+              cat={cat}
+              level={level}
+              onClose={closePop}
+            />
+          ) : null}
+          <section className="block panel-head">
+            <div className="ph-top">
+              <h2>
+                <span className="kicker">Character · gear</span>
+                Gear score{' '}
+                <span data-tip="gqScore" className="info" tabIndex={0}>
+                  ⓘ
+                </span>
+              </h2>
+            </div>
+            <p className="ph-desc">
+              Your worn gear against the best pieces for your class, spec and level, from the GearQuest Forever addon.
+            </p>
+            <div className="ph-row">
+              <span className="ph-label">Options</span>
+              <div className="ph-fields">
+                {gq.d && gq.ctx ? (
+                  <label data-tip-text="The spec the lists are ranked for (starts from your talent tree with the most points)">
+                    Spec{' '}
+                    <select
+                      value={gq.ctx.spec.id}
+                      onChange={(e) => setSpec(char.slug, e.target.value)}
+                      aria-label="Spec to rank gear for"
+                    >
+                      {gqSpecChoices(gq.d).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <label data-tip-text="Show the lists for a higher level: what to aim for next (your gear is still what is worn now)">
+                  Upgrades for level{' '}
+                  <NumberInput
+                    min={char.level}
+                    max={60}
+                    step={1}
+                    value={level}
+                    onChange={(e) => setLvlOffset(Math.max(0, Number(e.target.value) - char.level))}
+                  />
+                </label>
+                <label className="gq-slider" data-tip-text="How many options an expanded slot lists (the best first)">
+                  Options per slot{' '}
+                  <input
+                    type="range"
+                    min={1}
+                    max={15}
+                    step={1}
+                    value={shown}
+                    aria-label="Options listed per expanded slot"
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      setShown(v)
+                      ls.set(SHOWN_KEY, String(v))
+                    }}
+                  />
+                  <b className="gq-slider-val">{shown}</b>
+                </label>
+                <label data-tip-text="Pinned: the addon revision this page was checked against. Latest: the addon's newest data on GitHub (may change format).">
+                  Addon data{' '}
+                  <select value={latest ? 'latest' : 'pinned'} onChange={(e) => setLatest(e.target.value === 'latest')}>
+                    <option value="pinned">{GQ_PINNED.label} (pinned)</option>
+                    <option value="latest">latest on GitHub</option>
                   </select>
                 </label>
-              ) : null}
-              <label data-tip-text="Show the lists for a higher level: what to aim for next (your gear is still what is worn now)">
-                Upgrades for level{' '}
-                <NumberInput
-                  min={char.level}
-                  max={60}
-                  step={1}
-                  value={level}
-                  onChange={(e) => setLvlOffset(Math.max(0, Number(e.target.value) - char.level))}
-                />
-              </label>
-              <label className="gq-slider" data-tip-text="How many options an expanded slot lists (the best first)">
-                Options per slot{' '}
-                <input
-                  type="range"
-                  min={1}
-                  max={15}
-                  step={1}
-                  value={shown}
-                  aria-label="Options listed per expanded slot"
-                  onChange={(e) => {
-                    const v = Number(e.target.value)
-                    setShown(v)
-                    ls.set(SHOWN_KEY, String(v))
-                  }}
-                />
-                <b className="gq-slider-val">{shown}</b>
-              </label>
-              <label data-tip-text="Pinned: the addon revision this page was checked against. Latest: the addon's newest data on GitHub (may change format).">
-                Addon data{' '}
-                <select value={latest ? 'latest' : 'pinned'} onChange={(e) => setLatest(e.target.value === 'latest')}>
-                  <option value="pinned">{GQ_PINNED.label} (pinned)</option>
-                  <option value="latest">latest on GitHub</option>
-                </select>
-              </label>
+              </div>
             </div>
-          </div>
-        </section>
-
-        {!gq.score ? (
-          <section className="block">
-            <Status gq={gq} char={char} />
+            {gq.d ? (
+              <>
+                <div className="ph-row">
+                  <span className="ph-label">Sources</span>
+                  <div className="ph-fields">
+                    <div className="fchips gq-fchips" role="group" aria-label="Item sources to list">
+                      {SOURCE_KINDS.map((k) => (
+                        <label key={k} className="fchip">
+                          <input
+                            type="checkbox"
+                            checked={!filter.off.includes(k)}
+                            onChange={(e) =>
+                              setFilter({
+                                ...filter,
+                                off: e.target.checked ? filter.off.filter((x) => x !== k) : [...filter.off, k],
+                              })
+                            }
+                          />
+                          {KIND_LABEL[k]}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="ph-row">
+                  <span className="ph-label">Hide</span>
+                  <div className="ph-fields">
+                    {BLOCKERS.map((b) => (
+                      <label key={b} className="switch" data-tip-text={BLOCKER_TIP[b]}>
+                        <input
+                          type="checkbox"
+                          checked={filter.hide.includes(b)}
+                          onChange={(e) =>
+                            setFilter({
+                              ...filter,
+                              hide: e.target.checked ? [...filter.hide, b] : filter.hide.filter((x) => x !== b),
+                            })
+                          }
+                        />
+                        <span className="sw" />
+                        {BLOCKER_LABEL[b]}
+                      </label>
+                    ))}
+                    {hiddenTotal ? (
+                      <span
+                        className="small muted"
+                        data-tip-text="List rows left out by the source chips and switches (at this level)"
+                      >
+                        {hiddenTotal} hidden
+                      </span>
+                    ) : null}
+                    {!isDefaultFilter(filter) ? (
+                      <button type="button" className="fchip-btn" onClick={() => setFilter(DEFAULT_FILTER)}>
+                        Reset
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </>
+            ) : null}
           </section>
-        ) : (
-          <>
-            <ScoreSheet gq={gq} char={char} slots={slots} cat={cat} />
+
+          {!gq.score ? (
             <section className="block">
-              <h2>
-                Upgrades by slot{' '}
-                <span data-tip="gqLongTerm" className="info" tabIndex={0}>
-                  ⓘ
-                </span>{' '}
-                <span className="muted small">
-                  level {level}
-                  {level !== char.level ? ' (preview)' : ''}
-                </span>
-              </h2>
-              <SlotTable slots={slots} rows={gq.score.rows} cat={cat} level={level} shown={shown} />
+              <Status gq={gq} char={char} />
             </section>
-            <section className="block">
-              <h2>
-                Upgrades on the auction house{' '}
-                <span data-tip="gqAh" className="info" tabIndex={0}>
-                  ⓘ
-                </span>
-              </h2>
-              <AhTable slots={slots} cat={cat} level={level} />
-            </section>
-          </>
-        )}
-        <p className="small muted gq-credit">
-          Lists, scores and item sources:{' '}
-          <a href={GQ_CURSEFORGE} rel="noopener" target="_blank">
-            GearQuest Forever
-          </a>{' '}
-          by weber8210 ({latest ? 'latest' : GQ_PINNED.label}), loaded by your browser from the{' '}
-          <a href={`https://github.com/${GQ_REPO}`} rel="noopener" target="_blank">
-            addon&apos;s GitHub
-          </a>{' '}
-          – this site keeps no copy.
-        </p>
-        <Notes
-          items={[
-            'Numbers can differ slightly from the addon in game, which reads item stats from the game client.',
-            'Points are in your spec’s main stat (1 point ≈ 1 Agility for a hunter).',
-          ]}
-        />
-      </div>
+          ) : (
+            <>
+              <ScoreSheet gq={gq} char={char} slots={slots} cat={cat} />
+              <section className="block">
+                <h2>
+                  Upgrades by slot{' '}
+                  <span data-tip="gqLongTerm" className="info" tabIndex={0}>
+                    ⓘ
+                  </span>{' '}
+                  <span className="muted small">
+                    level {level}
+                    {level !== char.level ? ' (preview)' : ''}
+                  </span>
+                </h2>
+                <SlotTable slots={slots} rows={gq.score.rows} cat={cat} level={level} shown={shown} />
+              </section>
+              <section className="block">
+                <h2>
+                  Upgrades on the auction house{' '}
+                  <span data-tip="gqAh" className="info" tabIndex={0}>
+                    ⓘ
+                  </span>
+                </h2>
+                <AhTable slots={allSlots} cat={cat} level={level} />
+              </section>
+            </>
+          )}
+          <p className="small muted gq-credit">
+            Lists, scores and item sources:{' '}
+            <a href={GQ_CURSEFORGE} rel="noopener" target="_blank">
+              GearQuest Forever
+            </a>{' '}
+            by weber8210 ({latest ? 'latest' : GQ_PINNED.label}), loaded by your browser from the{' '}
+            <a href={`https://github.com/${GQ_REPO}`} rel="noopener" target="_blank">
+              addon&apos;s GitHub
+            </a>{' '}
+            – this site keeps no copy. Quest levels and chains:{' '}
+            <a href="https://github.com/Questie/QuestieDB" rel="noopener" target="_blank">
+              QuestieDB
+            </a>
+            .
+          </p>
+          <Notes
+            items={[
+              'Numbers can differ slightly from the addon in game, which reads item stats from the game client.',
+              'Points are in your spec’s main stat (1 point ≈ 1 Agility for a hunter).',
+            ]}
+          />
+        </div>
+      </SrcCtx.Provider>
     </PricesCtx.Provider>
   )
 }

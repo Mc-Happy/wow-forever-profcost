@@ -431,6 +431,13 @@ async fn build_site(app: &App, out: &Path, wh: &Wowhead, html: &str, items: &[i6
     if !tips.is_empty() {
         manifest["tip"] = Value::Array(tips);
     }
+    // QuestieDB quest levels (Gear tab hints); a missing database just leaves the hints out
+    let ql = route(app, "/questie/levels", "").await;
+    if ql.status == 200 {
+        s.write_bytes("questie/levels.json", &ql.body)?;
+    } else {
+        tracing::warn!("questie/levels: HTTP {} - Gear tab level hints not published this run", ql.status);
+    }
 
     for h in &app.houses {
         match write_house(app, h, &mut s, items).await {

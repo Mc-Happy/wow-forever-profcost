@@ -71,6 +71,8 @@ export interface Character {
   raceId?: number
   /** completed quest ids (absent in older bundles) */
   completedQuests?: number[]
+  /** reputations: [faction, tier, standing name] (absent in older bundles) */
+  reps?: [string, number, string][]
   /** QuestieDB details of the quests in progress and their chains */
   questInfo?: QuestInfoBundle
 }
@@ -172,6 +174,7 @@ export function parseCharacter(j: CharacterJson): Character {
     ...(j.extra?.records ? { records: j.extra.records } : {}),
     ...(p.race?.id ? { raceId: p.race.id } : {}),
     ...(j.extra?.done ? { completedQuests: j.extra.done } : {}),
+    ...(j.extra?.rep ? { reps: j.extra.rep } : {}),
     ...(j.questInfo ? { questInfo: j.questInfo } : {}),
   }
 }

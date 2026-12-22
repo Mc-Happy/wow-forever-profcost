@@ -26,7 +26,7 @@ export const RAIDS = new Set([
 /** Bucket for dungeon-quest rewards whose dungeon the quest text doesn't name. */
 export const QUEST_BUCKET = 'Dungeon quests'
 
-const instanced = (f: GqFact) =>
+export const instanced = (f: GqFact) =>
   !!f.zone &&
   !f.zoneOpen &&
   ((f.sourceType === 'boss_drop' && !/^world drop/i.test(f.instructions)) || f.sourceType === 'raid_trash')

@@ -48,6 +48,10 @@ export interface GqFact {
   questName?: string
   proc?: string
   profession?: string
+  /** vendor needs a reputation standing: [faction, standing] (e.g. ["The Defilers", "Honored"]) */
+  reqRep?: [string, string]
+  /** PvP vendor rank requirement (addon v1.4.9+) */
+  pvpRank?: string
 }
 
 export interface GqPick {
@@ -168,7 +172,17 @@ function readFact(v: LuaValue): GqFact | null {
     questName: str(v.questName),
     proc: str(v.proc),
     profession: str(v.profession),
+    ...readReqRep(v.reqRep),
+    ...(str(v.pvpRank) ? { pvpRank: str(v.pvpRank) } : {}),
   }
+}
+
+/** `reqRep={{"Timbermaw Hold","Friendly"}}`: the first faction and standing. */
+function readReqRep(v: LuaValue | undefined): { reqRep?: [string, string] } {
+  const first = v === undefined ? undefined : luaAt(v, 1)
+  const f = first === undefined ? undefined : str(luaAt(first, 1))
+  const st = first === undefined ? undefined : str(luaAt(first, 2))
+  return f && st ? { reqRep: [f, st] } : {}
 }
 
 const STAT_SKIP = new Set(['dps', 'spd', 'ilvl', 'kind'])
@@ -787,10 +801,22 @@ export interface SlotUpgrades {
   rows: Upgrade[]
   /** the upgrade that stays near the top for the most levels (wearable within LONG_REACH levels) */
   longTerm: Upgrade | null
+  /** list rows left out by the `keep` filter */
+  hidden: number
 }
 
+/** Which list rows to consider (source filters); rows it rejects are left out of `rows`, long-term picks and partners. */
+export type KeepRow = (p: GqPick, f: GqFact | null) => boolean
+
 /** Ranked lists per slot at `level`, each row with its gain over what is worn now. */
-export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>, level = c.level): SlotUpgrades[] {
+export function slotUpgrades(
+  c: Ctx,
+  char: Character,
+  tips: Map<number, string>,
+  level = c.level,
+  keep?: KeepRow,
+): SlotUpgrades[] {
+  const ok = keep ? (p: GqPick) => keep(p, c.d.facts.get(p.id) ?? null) : null
   const at: Ctx = { ...c, level }
   const out: SlotUpgrades[] = []
   const seen = new Set<string>()
@@ -804,8 +830,9 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
     const gqSlot = GQ_SLOT[slot]
     if (seen.has(gqSlot)) continue
     seen.add(gqSlot)
-    const list = band(at, gqSlot)
-    if (!list.length) continue
+    const full = band(at, gqSlot)
+    if (!full.length) continue
+    const list = ok ? full.filter(ok) : full
     const worn = char.gear
       .filter((g) => GQ_SLOT[g.slot] === gqSlot)
       .map((g) => ({ gear: g, score: wornScore(at, g, tips) }))
@@ -814,7 +841,7 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
     // a pair slot with one piece missing: the empty one is the one to fill
     const baseline = !scores.length || (pairSlot && scores.length < 2) ? 0 : Math.min(...scores)
     const s = scoredSpan(at, gqSlot)
-    const weapons = gqSlot === 'MainHand' || gqSlot === 'SecondaryHand' ? weaponDeltas(at, char, tips) : null
+    const weapons = gqSlot === 'MainHand' || gqSlot === 'SecondaryHand' ? weaponDeltas(at, char, tips, ok) : null
     const upgrade = (p: GqPick): Upgrade => {
       const w = weapons?.(p)
       const fact = c.d.facts.get(p.id) ?? null
@@ -830,11 +857,11 @@ export function slotUpgrades(c: Ctx, char: Character, tips: Map<number, string>,
       }
     }
     const rows = list.map(upgrade)
-    let longTerm = longTermPick(at, gqSlot, worn, upgrade)
+    let longTerm = longTermPick(at, gqSlot, worn, upgrade, ok)
     // a pick that arrives later is measured where it can be worn (today it would only hit the list's top)
     if (longTerm && longTerm.life.from > level)
       longTerm = { ...longTerm, gs: gainAt(longTerm.life.from)(gqSlot, longTerm.delta, longTerm.pick.score) }
-    out.push({ gqSlot, worn, baseline, rows, longTerm })
+    out.push({ gqSlot, worn, baseline, rows, longTerm, hidden: full.length - list.length })
   }
   return out
 }
@@ -848,6 +875,7 @@ function weaponDeltas(
   c: Ctx,
   char: Character,
   tips: Map<number, string>,
+  ok: ((p: GqPick) => boolean) | null = null,
 ): ((p: GqPick) => { delta: number; partner?: GqPick } | null) | null {
   if (!twoHandCompetes(c.d.cls, c.spec.id)) return null
   const main = char.gear.find((g) => g.slot === 'MAIN_HAND')
@@ -857,8 +885,8 @@ function weaponDeltas(
   const mainScore = main ? wornScore(c, main, tips).score : 0
   const offScore = off && !mainIsTwo ? wornScore(c, off, tips).score : 0
   const worn = mainScore + offScore
-  const mains = band(c, 'MainHand').filter((p) => p.hand !== 'two')
-  const offs = band(c, 'SecondaryHand').filter((p) => p.hand !== 'two')
+  const mains = band(c, 'MainHand').filter((p) => p.hand !== 'two' && (!ok || ok(p)))
+  const offs = band(c, 'SecondaryHand').filter((p) => p.hand !== 'two' && (!ok || ok(p)))
   const hunterPair = c.d.cls === 'HUNTER' && c.level >= 20
   const bestOther = (list: GqPick[], not: number) =>
     list.filter((x) => x.id !== not).reduce<GqPick | undefined>((a, x) => (!a || x.score > a.score ? x : a), undefined)
@@ -971,14 +999,20 @@ export function staying(c: Ctx, slot: string, p: GqPick, reqLevel: number): Stay
  * The upgrade with the most staying power: wearable within LONG_REACH levels, better than what is worn, and near the
  * top for the most consecutive levels (ties: higher score, then sooner). Null when nothing lasts LONG_MIN levels.
  */
-function longTermPick(c: Ctx, slot: string, worn: { gear: Gear }[], upgrade: (p: GqPick) => Upgrade): Upgrade | null {
+function longTermPick(
+  c: Ctx,
+  slot: string,
+  worn: { gear: Gear }[],
+  upgrade: (p: GqPick) => Upgrade,
+  ok: ((p: GqPick) => boolean) | null = null,
+): Upgrade | null {
   const wornIds = new Set(worn.map((w) => w.gear.id))
   const seen = new Set<string>()
   let best: Upgrade | null = null
   for (const p of rowsOf(c.d, c.spec.id, c.faction, slot)) {
     const key = pickKey(p)
     // a row of an earlier level band says nothing about now: wait for one that is still current
-    if (p.maxLevel < c.level || seen.has(key) || wornIds.has(p.id)) continue
+    if (p.maxLevel < c.level || seen.has(key) || wornIds.has(p.id) || (ok && !ok(p))) continue
     seen.add(key)
     const req = c.d.facts.get(p.id)?.reqLevel ?? p.minLevel
     if (req > c.level + LONG_REACH) continue

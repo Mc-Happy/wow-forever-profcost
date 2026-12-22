@@ -129,6 +129,13 @@ async fn route_inner(app: &App, h: &House, path: &str, q: &[(String, Vec<String>
     if path == "/ah/houses" {
         return Ok(Reply::json(200, &app.houses_json()));
     }
+    if path == "/questie/levels" {
+        // QuestieDB quest levels by name, for the Gear tab's "recommended level" hints (public, no character data)
+        return Ok(match app.questie().await {
+            Some(db) => Reply::json(200, &json!({"source": format!("QuestieDB {}", db.version), "quests": db.quest_levels()})),
+            None => Reply::json(503, &json!({"error": "QuestieDB unavailable"})),
+        });
+    }
     if let Some(m) = WH_EP.captures(path)
         && ENDPOINTS.contains(&&m[1])
     {

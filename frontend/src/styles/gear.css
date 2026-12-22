@@ -132,6 +132,38 @@
   background: rgba(198, 175, 141, 0.16);
   color: var(--sand);
 }
+/* source kinds the addon's sourceType doesn't tell apart */
+.gq-src-tag.kind-dungeonQuest {
+  background: rgba(95, 208, 224, 0.14);
+  color: var(--glow);
+}
+.gq-src-tag.kind-vendorHonor,
+.gq-src-tag.kind-raid {
+  background: rgba(183, 124, 255, 0.14);
+  color: #cfa8ff;
+}
+/* recommended level above the item's required level */
+.gq-rec {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(255, 209, 0, 0.1);
+  color: var(--gold);
+}
+/* what keeps the character from the item */
+.gq-block {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  background: rgba(255, 122, 122, 0.1);
+  color: var(--bad);
+}
+.gq-fchips {
+  flex-wrap: wrap;
+}
 .gq-list {
   list-style: none;
   margin: 4px 0;

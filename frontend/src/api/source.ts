@@ -230,6 +230,7 @@ export class StaticSource implements DataSource {
       delete bundle._extras
       return bundle
     }
+    if (p === '/questie/levels') return this.file('questie/levels.json')
     if ((r = p.match(/^\/bnet\/history\/([^/]+)$/))) {
       // the character's change log: sealed like its file, under AAD "{id}.h" (backend history.rs)
       const d = await derive(decodeURIComponent(r[1]).trim().toLowerCase().replace(/\s+/g, '-'))

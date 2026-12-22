@@ -373,6 +373,8 @@ export interface CharacterJson {
     records?: Record<string, number>
     /** completed quest ids */
     done?: number[]
+    /** reputations: [faction, tier, standing name] */
+    rep?: [string, number, string][]
   }
   /** QuestieDB details of the quests in progress and their chains (backend routes.rs `quest_info`) */
   questInfo?: QuestInfoBundle
