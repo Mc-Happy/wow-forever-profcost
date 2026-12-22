@@ -205,46 +205,57 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
 
 /** Small step chart of one value over time (level / gear score). */
 function Spark({
+  label,
   pts,
   color,
   t0,
   t1,
   fmt,
 }: {
+  label: string
   pts: { t: number; v: number }[]
   color: string
   t0: number
   t1: number
   fmt: (v: number) => string
 }) {
-  if (pts.length < 1) return null
-  const [w, h, top] = [220, 52, 15]
+  // drawn in a fixed box and stretched to the column (labels stay HTML, so text never distorts)
+  const [w, h] = [200, 32]
   const vs = pts.map((p) => p.v)
-  const [lo, hi] = [Math.min(...vs), Math.max(...vs)]
+  const [lo, hi] = vs.length ? [Math.min(...vs), Math.max(...vs)] : [0, 0]
   const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * (w - 4) + 2
-  const y = (v: number) => (hi === lo ? (h + top) / 2 : h - 4 - ((v - lo) / (hi - lo)) * (h - 4 - top))
+  const y = (v: number) => (hi === lo ? h / 2 : h - 3 - ((v - lo) / (hi - lo)) * (h - 6))
   let d = ''
   pts.forEach((p, i) => {
     d += i ? ` H${x(p.t).toFixed(1)} V${y(p.v).toFixed(1)}` : `M${x(Math.max(t0, p.t)).toFixed(1)} ${y(p.v).toFixed(1)}`
   })
-  d += ` H${x(t1).toFixed(1)}`
+  if (pts.length) d += ` H${x(t1).toFixed(1)}`
+  const [first, last] = [vs[0], vs[vs.length - 1]]
   return (
-    <svg
-      className="spark"
-      width={w}
-      height={h}
-      viewBox={`0 0 ${w} ${h}`}
-      role="img"
-      aria-label={`${fmt(vs[0])} → ${fmt(vs[vs.length - 1])}`}
-    >
-      <path d={d} fill="none" stroke={color} strokeWidth="2" />
-      <text x={2} y={10} className="spark-lbl">
-        {fmt(vs[0])}
-      </text>
-      <text x={w - 2} y={10} textAnchor="end" className="spark-lbl">
-        {fmt(vs[vs.length - 1])}
-      </text>
-    </svg>
+    <div className="prog-chart">
+      <div className="spark-head small">
+        <span className="muted">{label}</span>
+        {pts.length ? (
+          <span>
+            {fmt(first) !== fmt(last) ? <span className="muted">{fmt(first)} → </span> : null}
+            <b>{fmt(last)}</b>
+          </span>
+        ) : (
+          <span className="muted">…</span>
+        )}
+      </div>
+      {pts.length ? (
+        <svg
+          className="spark"
+          viewBox={`0 0 ${w} ${h}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`${label}: ${fmt(first)} → ${fmt(last)}`}
+        >
+          <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+      ) : null}
+    </div>
   )
 }
 
@@ -275,18 +286,8 @@ function ProgressRow({ c, log, t0, now }: { c: Character; log: HistLog; t0: numb
           {eta ? ` · ≈ ${target} in ${eta} play day${eta === 1 ? '' : 's'}` : ''}
         </div>
       </div>
-      <div className="prog-chart">
-        <span className="small muted">Level</span>
-        <Spark pts={levelSeries(log)} color={color} t0={t0} t1={now} fmt={(v) => String(v)} />
-      </div>
-      <div className="prog-chart">
-        <span className="small muted">Gear score</span>
-        {gs.length ? (
-          <Spark pts={gs} color="var(--sand)" t0={t0} t1={now} fmt={(v) => v.toFixed(0)} />
-        ) : (
-          <span className="muted small">…</span>
-        )}
-      </div>
+      <Spark label="Level" pts={levelSeries(log)} color={color} t0={t0} t1={now} fmt={(v) => String(v)} />
+      <Spark label="Gear score" pts={gs} color="var(--sand)" t0={t0} t1={now} fmt={(v) => v.toFixed(0)} />
     </div>
   )
 }
