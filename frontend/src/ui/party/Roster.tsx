@@ -18,7 +18,8 @@ import { ActivityFeed, PartyProgress, useLastVisit, usePartyHistory } from './Ac
 import { agoText, lastOnline, newSince } from '../../domain/history'
 import { rankDungeons } from '../../domain/dungeons'
 import { useDungeonDrops } from './Dungeons'
-import { PartyRecords, SharedQuests } from './Records'
+import { PartyRecords } from './Records'
+import { PartyQuests } from './Quests'
 
 /** The member's GearQuest gear score (loads the class's lists from the addon's GitHub on first use). */
 function GearLine({ c }: { c: Character }) {
@@ -345,12 +346,7 @@ export function Roster() {
         <Empty title="No party yet" hint="Add each member by first name and surname." />
       )}
 
-      {list.length ? (
-        <div className="party-history">
-          <PartyRecords list={list} />
-          <SharedQuests list={list} />
-        </div>
-      ) : null}
+      {list.length ? <PartyQuests list={list} /> : null}
 
       {logs.length ? (
         <div className="party-history">
@@ -358,6 +354,8 @@ export function Roster() {
           <PartyProgress logs={logs} />
         </div>
       ) : null}
+
+      {list.length ? <PartyRecords list={list} /> : null}
     </div>
   )
 }

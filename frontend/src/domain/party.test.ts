@@ -10,7 +10,6 @@ import {
   partyProfessions,
   partyRecords,
   roleOf,
-  sharedQuests,
 } from './party'
 
 const gear = (slot: string, enchant: string | null, over: Partial<Gear> = {}): Gear => ({
@@ -116,34 +115,6 @@ describe('enchant audit', () => {
   it('saved weights override the preset', () => {
     const a = enchantAudit(mage, memberWeights(mage, { weights: { agi: 0.5 } }))
     expect(a.lines.map((l) => l.kind)).toEqual(['empty'])
-  })
-})
-
-describe('sharedQuests', () => {
-  it('keeps quests two or more members hold, most shared first', () => {
-    const q = sharedQuests([
-      {
-        slug: 'a',
-        activeQuests: [
-          [1, 'Saltwater Savages'],
-          [2, 'Alone'],
-          [3, 'Bandits'],
-        ],
-      },
-      {
-        slug: 'b',
-        activeQuests: [
-          [1, 'Saltwater Savages'],
-          [3, 'Bandits'],
-        ],
-      },
-      { slug: 'c', activeQuests: [[1, 'Saltwater Savages']] },
-      { slug: 'd' },
-    ])
-    expect(q).toEqual([
-      { id: 1, name: 'Saltwater Savages', slugs: ['a', 'b', 'c'] },
-      { id: 3, name: 'Bandits', slugs: ['a', 'b'] },
-    ])
   })
 })
 

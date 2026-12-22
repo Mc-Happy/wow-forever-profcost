@@ -326,9 +326,15 @@ async fn character(app: &App, raw: &str, refresh: bool) -> Reply {
     match res {
         Ok(Some(mut v)) => {
             record_history(app, &slug, &v);
-            // the completed-quest list only feeds the history: the bundle (cached, published sealed) keeps the count
-            if let Some(n) = v["extra"]["quests"].as_array().map(Vec::len) {
-                v["extra"]["quests"] = n.into();
+            // the completed-quest list feeds the history; the bundle (cached, published sealed) keeps the count and
+            // the ids (the party quest status needs them), not the names
+            if let Some(q) = v["extra"]["quests"].as_array() {
+                let done: Vec<Value> = q.iter().filter_map(|p| p.get(0).cloned()).collect();
+                v["extra"]["quests"] = q.len().into();
+                v["extra"]["done"] = done.into();
+            }
+            if let Some(qi) = quest_info(app, &v).await {
+                v["questInfo"] = qi;
             }
             let body = serde_json::to_vec(&v).expect("json");
             let _ = app.cache.put(&key, &body, 200);
@@ -338,6 +344,53 @@ async fn character(app: &App, raw: &str, refresh: bool) -> Reply {
             Reply::json(404, &json!({"error": "character not found - profiles appear from level 10 after logging out", "slug": slug}))
         }
         Err(e) => Reply::json(502, &json!({"error": format!("Battle.net: {e}")})),
+    }
+}
+
+pub const TTL_QUEST_AREAS: f64 = 7.0 * 86400.0;
+
+/// QuestieDB details for the character's quests in progress and their chains (`{"quests": {id: quest}, "zones":
+/// {id: name}, "source"}`); `None` without quests in progress or without the database.
+async fn quest_info(app: &App, bundle: &Value) -> Option<Value> {
+    let active: Vec<i64> = bundle["extra"]["active"].as_array()?.iter().filter_map(|p| p.get(0).and_then(Value::as_i64)).collect();
+    if active.is_empty() {
+        return None;
+    }
+    let db = app.questie().await?;
+    let quests = db.party_quests(&active);
+    // zone names for the quests and their givers / enders
+    let mut zones = std::collections::BTreeSet::new();
+    for q in quests.as_object()?.values() {
+        zones.extend(q["z"].as_i64());
+        for k in ["start", "end"] {
+            for a in q[k].as_array().into_iter().flatten() {
+                zones.extend(a["at"].as_array().into_iter().flatten().filter_map(|p| p.get(0).and_then(Value::as_i64)));
+            }
+        }
+    }
+    let areas = quest_areas(app).await.unwrap_or_default();
+    let names: serde_json::Map<String, Value> =
+        zones.iter().filter_map(|z| Some((z.to_string(), areas.get(&z.to_string())?.clone()))).collect();
+    Some(json!({"quests": quests, "zones": names, "source": format!("QuestieDB {}", db.version)}))
+}
+
+/// Blizzard's quest areas (`{id: name}`), cached a week.
+async fn quest_areas(app: &App) -> Option<serde_json::Map<String, Value>> {
+    let key = "bnet:quest-areas";
+    if let Some(hit) = app.cache.get(key, TTL_QUEST_AREAS) {
+        return serde_json::from_slice(&hit.body).ok();
+    }
+    let bnet = app.bnet.as_ref()?;
+    match bnet.lock().await.quest_areas(&app.http).await {
+        Ok(Value::Object(m)) => {
+            let _ = app.cache.put(key, &serde_json::to_vec(&m).expect("json"), 200);
+            Some(m)
+        }
+        Ok(_) => None,
+        Err(e) => {
+            tracing::warn!("quest areas: {e}");
+            app.cache.get(key, f64::INFINITY).and_then(|h| serde_json::from_slice(&h.body).ok())
+        }
     }
 }
 

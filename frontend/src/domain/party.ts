@@ -149,22 +149,6 @@ export function enchantAudit(c: Character, w: Weights): Audit {
 
 export const fullName = (c: Pick<Character, 'name' | 'surname'>) => `${c.name} ${c.surname}`.trim()
 
-/** Quests at least two members have in progress (by quest id), most shared first. */
-export function sharedQuests(
-  members: { slug: string; activeQuests?: [number, string][] }[],
-): { id: number; name: string; slugs: string[] }[] {
-  const by = new Map<number, { id: number; name: string; slugs: string[] }>()
-  for (const m of members)
-    for (const [id, name] of m.activeQuests ?? []) {
-      const q = by.get(id) ?? { id, name, slugs: [] }
-      if (!q.slugs.includes(m.slug)) q.slugs.push(m.slug)
-      by.set(id, q)
-    }
-  return [...by.values()]
-    .filter((q) => q.slugs.length >= 2)
-    .sort((a, b) => b.slugs.length - a.slugs.length || a.name.localeCompare(b.name))
-}
-
 /** Party-record rows: label and the statistic keys it sums (see RECORDS in bnet.rs). */
 export const RECORD_ROWS: { label: string; keys: string[]; tip?: string }[] = [
   { label: 'Kills', keys: ['kills'] },

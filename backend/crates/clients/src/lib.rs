@@ -5,6 +5,7 @@ pub mod cache;
 pub mod config;
 pub mod http;
 pub mod push;
+pub mod questie;
 pub mod wowhead;
 
 pub use config::Config;

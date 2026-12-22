@@ -1,6 +1,6 @@
 // A WoW Forever character from the Blizzard Profile API bundle (`/bnet/character/{first-surname}`), reduced to what
 // the enchant planner needs: class, spec, level, stats and the equipped items with their current enchants.
-import type { CharacterJson } from '../api/types'
+import type { CharacterJson, QuestInfoBundle } from '../api/types'
 import { parseDisplay, type Effect } from './enchantEffect'
 
 export interface CurrentEnchant {
@@ -68,6 +68,11 @@ export interface Character {
   guildSize?: number
   /** party-record statistics, e.g. { kills: 10640, flights: 209 } */
   records?: Record<string, number>
+  raceId?: number
+  /** completed quest ids (absent in older bundles) */
+  completedQuests?: number[]
+  /** QuestieDB details of the quests in progress and their chains */
+  questInfo?: QuestInfoBundle
 }
 
 const RANGED_INV = new Set(['RANGED', 'RANGEDRIGHT', 'THROWN'])
@@ -165,6 +170,9 @@ export function parseCharacter(j: CharacterJson): Character {
     ...(j.extra?.active ? { activeQuests: j.extra.active } : {}),
     ...(j.extra?.guild?.members != null ? { guildSize: j.extra.guild.members } : {}),
     ...(j.extra?.records ? { records: j.extra.records } : {}),
+    ...(p.race?.id ? { raceId: p.race.id } : {}),
+    ...(j.extra?.done ? { completedQuests: j.extra.done } : {}),
+    ...(j.questInfo ? { questInfo: j.questInfo } : {}),
   }
 }
 

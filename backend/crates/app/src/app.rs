@@ -119,6 +119,8 @@ pub struct App {
     pub watch: Mutex<WatchStore>,
     /// Party character history (sealed per character, see `history.rs`).
     pub charlog: Mutex<crate::history::CharLog>,
+    /// QuestieDB's Forever quest data (loaded on first use, reloaded after `TTL_QUESTIE`): (loaded at, db).
+    questie: tokio::sync::Mutex<Option<(f64, std::sync::Arc<profcost_clients::questie::QuestieDb>)>>,
     /// VAPID key pair, loaded or created on first use (only `serve` touches it; never part of the static site).
     vapid: OnceLock<Option<Vapid>>,
 }
@@ -142,11 +144,31 @@ impl App {
             spell_ids: Mutex::new(Vec::new()),
             watch: Mutex::new(WatchStore::new(Some(cfg.state_path("watch_state.json")), cfg.watch_items.clone())),
             vapid: OnceLock::new(),
+            questie: tokio::sync::Mutex::new(None),
             charlog: Mutex::new(crate::history::CharLog::new(Some(cfg.state_path("charlog_state.json")))),
             cfg,
         };
         crate::watch::sync_ids(&app);
         app
+    }
+
+    /// QuestieDB's Forever data (see `profcost_clients::questie`), `None` when it could not be loaded.
+    pub async fn questie(&self) -> Option<std::sync::Arc<profcost_clients::questie::QuestieDb>> {
+        let mut slot = self.questie.lock().await;
+        let now = profcost_core::clock::now();
+        if let Some((at, db)) = slot.as_ref()
+            && now - at < profcost_clients::questie::TTL_QUESTIE
+        {
+            return Some(db.clone());
+        }
+        match profcost_clients::questie::load(&self.cache, &self.http).await {
+            Some(db) => {
+                let db = std::sync::Arc::new(db);
+                *slot = Some((now, db.clone()));
+                Some(db)
+            }
+            None => slot.as_ref().map(|(_, db)| db.clone()),
+        }
     }
 
     /// The VAPID key pair when Web Push is enabled (created in the data directory on first use).

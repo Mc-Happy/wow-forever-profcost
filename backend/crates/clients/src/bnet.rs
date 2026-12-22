@@ -357,6 +357,20 @@ impl BnetClient {
         Ok(Some(out))
     }
 
+    /// Forever quest areas (zones, dungeons, cities): `{"<area id>": name}` from the static namespace. QuestieDB's zone
+    /// ids are the same area ids.
+    pub async fn quest_areas(&mut self, http: &Http) -> Result<Value, BnetError> {
+        let url = format!("{}/data/wow/quest/area/index?namespace=static-forever-{}&locale=en_GB", self.base, self.region);
+        let r = self.get(http, &url, None).await?;
+        if r.status != 200 {
+            return Err(BnetError::Api(format!("HTTP {} for the quest areas", r.status)));
+        }
+        let v: Value = serde_json::from_slice(&r.body)?;
+        Ok(Value::Object(
+            v["areas"].as_array().into_iter().flatten().filter_map(|a| Some((a["id"].as_i64()?.to_string(), a["name"].clone()))).collect(),
+        ))
+    }
+
     pub fn status(&self, feed: &HouseFeed) -> Value {
         json!({"region": self.region, "namespace": self.namespace, "ruleset": self.ruleset, "auctionHouse": feed.auction_house,
                "auctionHouseName": feed.ah_name, "tokenValidUntil": if self.token.is_some() { Some(self.token_expires.trunc() as i64) } else { None },

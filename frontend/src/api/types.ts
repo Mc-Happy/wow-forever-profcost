@@ -371,7 +371,11 @@ export interface CharacterJson {
     guild?: { name: string; members?: number | null }
     /** party-record statistics (see RECORDS in bnet.rs) */
     records?: Record<string, number>
+    /** completed quest ids */
+    done?: number[]
   }
+  /** QuestieDB details of the quests in progress and their chains (backend routes.rs `quest_info`) */
+  questInfo?: QuestInfoBundle
 }
 
 interface ProfessionEntry {
@@ -379,4 +383,45 @@ interface ProfessionEntry {
   skill_points?: number
   max_skill_points?: number
   tiers?: { skill_points?: number; max_skill_points?: number }[]
+}
+
+/** A quest giver / ender: NPC, object or item, with up to three spawn points [zone, x, y] (map %). */
+export interface QuestActor {
+  k: 'npc' | 'obj' | 'item'
+  id: number
+  name: string
+  at: [number, number, number][]
+}
+
+/** One quest from QuestieDB (keys absent when unknown); see backend questie.rs `quest`. */
+export interface QuestInfo {
+  n: string
+  /** required level */
+  rl?: number
+  /** quest (recommended) level */
+  ql?: number
+  z?: number
+  obj?: string
+  start?: QuestActor[]
+  end?: QuestActor[]
+  /** prerequisites: any one of */
+  pre?: number[]
+  /** prerequisites: all of */
+  preAll?: number[]
+  next?: number
+  /** exclusive with (taking one closes the others) */
+  excl?: number[]
+  /** this quest is a breadcrumb leading to */
+  bcFor?: number
+  /** breadcrumbs leading to this quest */
+  bc?: number[]
+  /** race / class bitmasks (bit = id - 1); absent = everyone */
+  races?: number
+  classes?: number
+}
+
+export interface QuestInfoBundle {
+  quests: Record<string, QuestInfo>
+  zones: Record<string, string>
+  source?: string
 }
