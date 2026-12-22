@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 
 const RELEASES: &str = "https://api.github.com/repos/Questie/QuestieDB/releases/latest";
-const CACHE_KEY: &str = "questie:forever:toc:v2";
+const CACHE_KEY: &str = "questie:forever:toc:v3";
 /// Re-check for a new QuestieDB release after this long (a stale copy is still used when GitHub is unreachable).
 pub const TTL_QUESTIE: f64 = 24.0 * 3600.0;
 /// Prerequisite / follow-up quests followed from each active quest (chains are rarely longer).
@@ -33,11 +33,15 @@ const Q_LEVEL: &str = "5";
 const Q_RACES: &str = "6";
 const Q_CLASSES: &str = "7";
 const Q_OBJECTIVES_TEXT: &str = "8";
+const Q_OBJECTIVES: &str = "10";
+const Q_SOURCE_ITEM: &str = "11";
 const Q_PRE_GROUP: &str = "12";
 const Q_PRE_SINGLE: &str = "13";
 const Q_EXCLUSIVE: &str = "16";
 const Q_ZONE: &str = "17";
+const Q_REQ_SOURCE_ITEMS: &str = "21";
 const Q_NEXT: &str = "22";
+const Q_REP_REWARD: &str = "26";
 const Q_BREADCRUMB_FOR: &str = "27";
 const Q_BREADCRUMBS: &str = "28";
 // npcKeys: name 1, spawns 7, zoneID 9; objectKeys: name 1, spawns 4, zoneID 5; itemKeys: name 1
@@ -173,7 +177,22 @@ impl QuestieDb {
     }
 
     fn quest_row(&self, id: i64) -> Option<Map<String, Value>> {
-        self.row("Quest", id, &[Q_STARTED_BY, Q_FINISHED_BY, Q_OBJECTIVES_TEXT, Q_PRE_GROUP, Q_PRE_SINGLE, Q_EXCLUSIVE, Q_BREADCRUMBS])
+        self.row(
+            "Quest",
+            id,
+            &[
+                Q_STARTED_BY,
+                Q_FINISHED_BY,
+                Q_OBJECTIVES_TEXT,
+                Q_OBJECTIVES,
+                Q_PRE_GROUP,
+                Q_PRE_SINGLE,
+                Q_EXCLUSIVE,
+                Q_REQ_SOURCE_ITEMS,
+                Q_BREADCRUMBS,
+                Q_REP_REWARD,
+            ],
+        )
     }
 
     /// Up to `MAX_SPAWNS` spawn points `[zone, x, y]` (the entity's home zone first).
@@ -211,6 +230,50 @@ impl QuestieDb {
         let home = zone_f.and_then(|z| row.as_ref()?.get(z)?.as_i64());
         let at = spawns_f.map(|f| Self::spawns(row.as_ref().and_then(|r| r.get(f)), home)).unwrap_or_default();
         json!({"k": kind, "id": id, "name": name, "at": at})
+    }
+
+    fn name_of(&self, db: &str, id: i64) -> Option<String> {
+        self.field(db, id, "S")?.get("1")?.as_str().map(str::to_string)
+    }
+
+    /// `objectives` = {1: creatures, 2: objects, 3: items, 4: reputation, 5: kill credit} (a CBOR map with string keys,
+    /// or an array in that order); entries are `[id, text|null, …]` (kill credit: `[[npc ids], base npc, text]`) →
+    /// `[{"k": "kill"|"obj"|"item", "id", "name"}]`.
+    fn goals(&self, v: Option<&Value>) -> Vec<Value> {
+        let slot = |i: usize| -> Option<&Vec<Value>> {
+            match v? {
+                Value::Object(m) => m.get(&i.to_string())?.as_array(),
+                Value::Array(a) => a.get(i - 1)?.as_array(),
+                _ => None,
+            }
+        };
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        for (i, kind, db) in [(1, "kill", "Npc"), (2, "obj", "Object"), (3, "item", "Item")] {
+            for e in slot(i).into_iter().flatten() {
+                let Some(id) = e.get(0).and_then(Value::as_i64) else { continue };
+                if !seen.insert((kind, id)) {
+                    continue;
+                }
+                let text = e.get(1).and_then(Value::as_str).filter(|t| !t.trim().is_empty());
+                let name = text.map(str::to_string).or_else(|| self.name_of(db, id)).unwrap_or_else(|| "?".into());
+                out.push(json!({"k": kind, "id": id, "name": name}));
+            }
+        }
+        for e in slot(5).into_iter().flatten() {
+            let Some(id) = e.get(1).and_then(Value::as_i64) else { continue };
+            if !seen.insert(("kill", id)) {
+                continue;
+            }
+            let text = e.get(2).and_then(Value::as_str).filter(|t| !t.trim().is_empty());
+            let name = text.map(str::to_string).or_else(|| self.name_of("Npc", id)).unwrap_or_else(|| "?".into());
+            out.push(json!({"k": "kill", "id": id, "name": name}));
+        }
+        out
+    }
+
+    fn item(&self, id: i64) -> Value {
+        json!({"id": id, "name": self.name_of("Item", id).unwrap_or_else(|| "?".into())})
     }
 
     /// `startedBy` / `finishedBy` = [[npc ids], [object ids], [item ids]] → actors.
@@ -267,6 +330,29 @@ impl QuestieDb {
         let end = self.actors(r.get(Q_FINISHED_BY));
         if !end.is_empty() {
             o.insert("end".into(), end.into());
+        }
+        let goals = self.goals(r.get(Q_OBJECTIVES));
+        if !goals.is_empty() {
+            o.insert("goals".into(), goals.into());
+        }
+        if let Some(id) = r.get(Q_SOURCE_ITEM).and_then(Value::as_i64).filter(|n| *n > 0) {
+            o.insert("srcItem".into(), self.item(id));
+        }
+        if let Some(v) = ids(Q_REQ_SOURCE_ITEMS) {
+            o.insert("reqItems".into(), v.into_iter().filter(|n| *n > 0).map(|n| self.item(n)).collect::<Vec<_>>().into());
+        }
+        let rep: Vec<Value> = r
+            .get(Q_REP_REWARD)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let (f, n) = (e.get(0)?.as_i64()?, e.get(1)?.as_f64()?);
+                (n != 0.0).then(|| json!([f, n.round() as i64]))
+            })
+            .collect();
+        if !rep.is_empty() {
+            o.insert("rep".into(), rep.into());
         }
         Some(Value::Object(o))
     }
@@ -551,13 +637,19 @@ mod tests {
         // quest 1's scalar row split into two parts
         t += &format!("## X-Quest-1-S: ~2~\n## X-Quest-1-S-1: {a}\n## X-Quest-1-S-2: {b}\n");
         t += &line("Quest-1-2", json!([[7]]));
-        t += &line("Quest-2-S", json!({"1": "Second", "4": 11, "5": 13, "17": 40}));
+        // objectives as a map {1: creatures, 3: items}; reputation reward
+        t += &line("Quest-1-10", json!({"1": [[7, "Gryan slain", 0]], "3": [[5, null, 0]]}));
+        t += &line("Quest-1-26", json!([[72, 250.0], [76, 0]]));
+        t += &line("Quest-2-S", json!({"1": "Second", "4": 11, "5": 13, "11": 5, "17": 40}));
+        // objectives as an array (objects in slot 2), required source items
+        t += &line("Quest-2-10", json!([null, [[9, null, 0]]]));
+        t += &line("Quest-2-21", json!([5]));
         t += &line("Quest-2-2", json!([[7], [9]]));
         t += &line("Quest-2-13", json!([1]));
         t += &line("Npc-7-S", json!({"1": "Gryan", "9": 40}));
         t += &line("Npc-7-7", json!({"40": [[56.33, 47.52], [10.0, 10.0]], "12": [[1.0, 2.0]]}));
         t += &line("Object-9-S", json!({"1": "WANTED!"}));
-        t += &line("Item-5-S", json!({"1": "Not needed"}));
+        t += &line("Item-5-S", json!({"1": "Scarab Shell"}));
         t += &line("Item-5-3", json!([1, 2]));
         t
     }
@@ -573,7 +665,12 @@ mod tests {
             q1["start"],
             json!([{"k": "npc", "id": 7, "name": "Gryan", "at": [[40, 56.33, 47.52], [40, 10.0, 10.0], [12, 1.0, 2.0]]}])
         );
+        assert_eq!(q1["goals"], json!([{"k": "kill", "id": 7, "name": "Gryan slain"}, {"k": "item", "id": 5, "name": "Scarab Shell"}]));
+        assert_eq!(q1["rep"], json!([[72, 250]]));
         let q2 = db.quest(2).unwrap();
+        assert_eq!(q2["goals"], json!([{"k": "obj", "id": 9, "name": "WANTED!"}]));
+        assert_eq!(q2["srcItem"], json!({"id": 5, "name": "Scarab Shell"}));
+        assert_eq!(q2["reqItems"], json!([{"id": 5, "name": "Scarab Shell"}]));
         assert_eq!(q2["pre"], json!([1]));
         assert_eq!(q2["start"][1], json!({"k": "obj", "id": 9, "name": "WANTED!", "at": []}));
         // from the active quest 2 the chain reaches quest 1; unknown ids are dropped

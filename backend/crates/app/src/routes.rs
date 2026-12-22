@@ -368,7 +368,7 @@ async fn quest_info(app: &App, bundle: &Value) -> Option<Value> {
             }
         }
     }
-    let areas = quest_areas(app).await.unwrap_or_default();
+    let areas = static_names(app, StaticIndex::QuestAreas).await.unwrap_or_default();
     let names: serde_json::Map<String, Value> = zones
         .iter()
         .filter_map(|z| {
@@ -376,24 +376,53 @@ async fn quest_info(app: &App, bundle: &Value) -> Option<Value> {
             Some((z.to_string(), name))
         })
         .collect();
-    Some(json!({"quests": quests, "zones": names, "source": format!("QuestieDB {}", db.version)}))
+    // reputation reward faction names
+    let reps: std::collections::BTreeSet<i64> = quests
+        .as_object()?
+        .values()
+        .flat_map(|q| q["rep"].as_array().cloned().unwrap_or_default())
+        .filter_map(|r| r.get(0).and_then(Value::as_i64))
+        .collect();
+    let factions: serde_json::Map<String, Value> = if reps.is_empty() {
+        serde_json::Map::new()
+    } else {
+        let all = static_names(app, StaticIndex::Factions).await.unwrap_or_default();
+        reps.iter().filter_map(|f| Some((f.to_string(), all.get(&f.to_string())?.clone()))).collect()
+    };
+    Some(json!({"quests": quests, "zones": names, "factions": factions, "source": format!("QuestieDB {}", db.version)}))
 }
 
-/// Blizzard's quest areas (`{id: name}`), cached a week.
-async fn quest_areas(app: &App) -> Option<serde_json::Map<String, Value>> {
-    let key = "bnet:quest-areas";
+#[derive(Clone, Copy)]
+enum StaticIndex {
+    QuestAreas,
+    Factions,
+}
+
+/// Blizzard's quest areas / reputation factions (`{id: name}`), cached a week.
+async fn static_names(app: &App, which: StaticIndex) -> Option<serde_json::Map<String, Value>> {
+    let key = match which {
+        StaticIndex::QuestAreas => "bnet:quest-areas",
+        StaticIndex::Factions => "bnet:rep-factions",
+    };
     if let Some(hit) = app.cache.get(key, TTL_QUEST_AREAS) {
         return serde_json::from_slice(&hit.body).ok();
     }
     let bnet = app.bnet.as_ref()?;
-    match bnet.lock().await.quest_areas(&app.http).await {
+    let got = {
+        let mut b = bnet.lock().await;
+        match which {
+            StaticIndex::QuestAreas => b.quest_areas(&app.http).await,
+            StaticIndex::Factions => b.reputation_factions(&app.http).await,
+        }
+    };
+    match got {
         Ok(Value::Object(m)) => {
             let _ = app.cache.put(key, &serde_json::to_vec(&m).expect("json"), 200);
             Some(m)
         }
         Ok(_) => None,
         Err(e) => {
-            tracing::warn!("quest areas: {e}");
+            tracing::warn!("{key}: {e}");
             app.cache.get(key, f64::INFINITY).and_then(|h| serde_json::from_slice(&h.body).ok())
         }
     }

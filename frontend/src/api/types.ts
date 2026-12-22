@@ -418,10 +418,31 @@ export interface QuestInfo {
   /** race / class bitmasks (bit = id - 1); absent = everyone */
   races?: number
   classes?: number
+  /** objectives: creatures to kill, objects to use, items to collect */
+  goals?: QuestGoal[]
+  /** the item the quest gives you to use (or starts from) */
+  srcItem?: QuestItem
+  /** items you need to carry */
+  reqItems?: QuestItem[]
+  /** reputation rewards: [faction id, amount] */
+  rep?: [number, number][]
+}
+
+export interface QuestGoal {
+  k: 'kill' | 'obj' | 'item'
+  id: number
+  name: string
+}
+
+export interface QuestItem {
+  id: number
+  name: string
 }
 
 export interface QuestInfoBundle {
   quests: Record<string, QuestInfo>
   zones: Record<string, string>
+  /** faction id → name, for reputation rewards */
+  factions?: Record<string, string>
   source?: string
 }

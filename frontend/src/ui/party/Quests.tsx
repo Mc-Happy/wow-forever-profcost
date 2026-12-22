@@ -1,6 +1,6 @@
-// Party quest building blocks: level pills, member status chips, a quest row with its expanded details (where to pick
-// it up, the party's next actions, the chain), and the Roster's short summary. The page is QuestsPage.tsx.
-import { useMemo, useState } from 'react'
+// Party quest building blocks: level pills, member status, pick-up / turn-in cards, the zone map, next actions, the
+// chain stepper, and the Roster's short summary. The page is QuestsPage.tsx (grid QuestGrid, details QuestPanel).
+import { useEffect, useMemo, useState } from 'react'
 import type { QuestActor, QuestInfo } from '../../api/types'
 import type { Character } from '../../domain/character'
 import { WH_URL } from '../../domain/constants'
@@ -17,34 +17,47 @@ import {
   wayCommand,
   zonePlan,
   type MemberStatus,
-  type PartyQuestRow,
   type QuestState,
 } from '../../domain/quests'
 import { useApp } from '../../state/app'
 import { copyText } from '../primitives'
 import { classColor } from '../character/classes'
-import { MemberAvatar } from './shared'
 
+/** Member state glyph and words (grid cells, chain dots, chips). */
 export const STATE: Record<QuestState, [string, string]> = {
-  active: ['✓', 'has it'],
-  done: ['✔', 'completed'],
-  available: ['●', 'can pick it up'],
-  locked: ['🔒', 'locked'],
-  low: ['↓', 'level too low'],
+  active: ['●', 'has it'],
+  done: ['✓', 'completed'],
+  available: ['!', 'can pick it up'],
+  locked: ['🔒', 'locked behind earlier quests'],
+  low: ['⬇', 'level too low'],
   na: ['–', 'not available'],
-  unknown: ['?', 'unknown'],
+  unknown: ['?', 'no quest log data'],
 }
 
 export const questUrl = (id: number) => `${WH_URL}/quest=${id}`
 const MAP_URL = (zone: number) => `https://wow.zamimg.com/images/wow/classic/maps/enus/zoom/${zone}.jpg`
 const ACTOR_KIND: Record<QuestActor['k'], string> = { npc: 'NPC', obj: 'object', item: 'item' }
-const DIFF_WORD = { red: 'very hard', orange: 'hard', yellow: 'fair', green: 'easy', grey: 'trivial' }
+export const DIFF_WORD = { red: 'very hard', orange: 'hard', yellow: 'fair', green: 'easy', grey: 'trivial' }
 
-/** Quest details, zone names and the party's quest rows, shared by the page and the Roster summary. */
+/** Quest details, zone / faction names and the party's quest rows, shared by the page and the Roster summary. */
 export function usePartyQuests(list: Character[]) {
-  const { quests: info, zones } = useMemo(() => mergeQuestInfo(list), [list])
+  const { quests: info, zones, factions } = useMemo(() => mergeQuestInfo(list), [list])
   const rows = useMemo(() => partyQuests(list, info), [list, info])
-  return { info, zones, rows }
+  return { info, zones, factions, rows }
+}
+
+/** Keeps `--site-head-h` at the sticky site header's height while `on` (for things sticking just below it). */
+export function useSiteHeadHeight(on = true) {
+  useEffect(() => {
+    const head = document.querySelector('.site-header')
+    if (!on || !head) return
+    const set = () =>
+      document.documentElement.style.setProperty('--site-head-h', `${head.getBoundingClientRect().height}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(head)
+    return () => ro.disconnect()
+  }, [on])
 }
 
 export function QuestLink({ id, name }: { id: number; name: string }) {
@@ -84,7 +97,18 @@ export function ReqPill({ rl, level, who }: { rl?: number; level: number; who?: 
   )
 }
 
-export function StatusChip({ c, s, focus }: { c: Character; s: MemberStatus; focus?: boolean }) {
+/** A member's state for a quest: their name with the state glyph, or (`words`) the glyph with the state in words. */
+export function StatusChip({
+  c,
+  s,
+  focus,
+  words,
+}: {
+  c: Character
+  s: MemberStatus
+  focus?: boolean
+  words?: boolean
+}) {
   const [icon, text] = STATE[s.state]
   return (
     <span
@@ -92,7 +116,7 @@ export function StatusChip({ c, s, focus }: { c: Character; s: MemberStatus; foc
       style={{ '--cls': classColor(c.classId) } as React.CSSProperties}
       data-tip-text={`${c.name}: ${s.reason ?? text}`}
     >
-      <i aria-hidden="true">{icon}</i> {c.name}
+      <i aria-hidden="true">{icon}</i> {words ? text : c.name}
     </span>
   )
 }
@@ -114,7 +138,7 @@ export function CopyWay({ cmd, label = 'copy /way' }: { cmd: string; label?: str
   )
 }
 
-interface Pin {
+export interface Pin {
   x: number
   y: number
   label: string
@@ -122,7 +146,7 @@ interface Pin {
 }
 
 /** Zone map with pick-up (!) and turn-in (?) pins; Wowhead has classic zone art only, so new zones show none. */
-function QuestMap({ zone, pins, zones }: { zone: number; pins: Pin[]; zones: Map<number, string> }) {
+export function QuestMap({ zone, pins, zones }: { zone: number; pins: Pin[]; zones: Map<number, string> }) {
   const [failed, setFailed] = useState(false)
   if (failed) return null
   return (
@@ -153,7 +177,7 @@ function QuestMap({ zone, pins, zones }: { zone: number; pins: Pin[]; zones: Map
   )
 }
 
-function ActorCard({ title, a, zones }: { title: string; a: QuestActor; zones: Map<number, string> }) {
+export function ActorCard({ title, a, zones }: { title: string; a: QuestActor; zones: Map<number, string> }) {
   return (
     <div className="pq-actor">
       <div className="pq-actor-head">
@@ -183,16 +207,55 @@ function ActorCard({ title, a, zones }: { title: string; a: QuestActor; zones: M
   )
 }
 
-interface Ctx {
+export interface Ctx {
   list: Character[]
   info: Map<number, QuestInfo>
   zones: Map<number, string>
+  factions: Map<number, string>
   /** level the colours are judged against */
   level: number
 }
 
+/** The next action as plain text (grid cell tooltips). */
+export function nextText(c: Character, s: MemberStatus, id: number, q: QuestInfo | undefined, ctx: Ctx): string {
+  const name = (x: number) => ctx.info.get(x)?.n ?? `quest ${x}`
+  switch (s.state) {
+    case 'active':
+      return `${c.name} has it – quest together`
+    case 'done':
+      return `${c.name} completed it`
+    case 'available': {
+      const a = q?.start?.[0]
+      const at = a?.at[0]
+      return `${c.name} can pick it up${a ? ` at ${a.name}` : ''}${at ? ` (${ctx.zones.get(at[0]) ?? `zone ${at[0]}`} ${at[1].toFixed(0)}, ${at[2].toFixed(0)})` : ''}`
+    }
+    case 'low':
+      return `${c.name} needs level ${q?.rl} (${(q?.rl ?? c.level) - c.level} to go)`
+    case 'locked': {
+      const start = catchUp(id, c, ctx.info)
+      return `${c.name}: first do ${(s.missing ?? []).map(name).join(', ')}${start.length ? ` – start with ${start.map(name).join(', ')}` : ''}`
+    }
+    case 'na':
+      return `${c.name}: not available – ${s.reason}`
+    default:
+      return `${c.name}: no quest log data yet`
+  }
+}
+
 /** What a member should do about this quest. */
-function NextAction({ c, s, id, q, ctx }: { c: Character; s: MemberStatus; id: number; q?: QuestInfo; ctx: Ctx }) {
+export function NextAction({
+  c,
+  s,
+  id,
+  q,
+  ctx,
+}: {
+  c: Character
+  s: MemberStatus
+  id: number
+  q?: QuestInfo
+  ctx: Ctx
+}) {
   const name = (x: number) => ctx.info.get(x)?.n ?? `Quest ${x}`
   switch (s.state) {
     case 'active':
@@ -263,7 +326,7 @@ function NextAction({ c, s, id, q, ctx }: { c: Character; s: MemberStatus; id: n
   }
 }
 
-function Chain({ id, ctx }: { id: number; ctx: Ctx }) {
+export function Chain({ id, ctx }: { id: number; ctx: Ctx }) {
   const chain = questChain(id, ctx.info)
   if (chain.length < 2) return null
   return (
@@ -298,128 +361,6 @@ function Chain({ id, ctx }: { id: number; ctx: Ctx }) {
         })}
       </ol>
     </section>
-  )
-}
-
-function Details({ row, ctx }: { row: PartyQuestRow; ctx: Ctx }) {
-  const q = row.info
-  const { zones, level } = ctx
-  const first = q?.start?.find((a) => a.at.length)?.at[0]
-  const pins: Pin[] = first
-    ? [...(q?.start ?? []).map((a) => [a, false] as const), ...(q?.end ?? []).map((a) => [a, true] as const)].flatMap(
-        ([a, end]) =>
-          a.at
-            .filter((p) => p[0] === first[0])
-            .map((p) => ({ x: p[1], y: p[2], end, label: `${end ? 'Turn in' : 'Pick up'}: ${a.name}` })),
-      )
-    : []
-  return (
-    <div className="pq-body">
-      <div className="pq-facts">
-        {q?.ql ? (
-          <span className="pq-fact">
-            <span className="kicker">Recommended</span> <LevelPill ql={q.ql} level={level} />
-          </span>
-        ) : null}
-        {q?.rl ? (
-          <span className="pq-fact">
-            <span className="kicker">Required</span> <ReqPill rl={q.rl} level={level} />
-          </span>
-        ) : null}
-        {q?.z ? (
-          <span className="pq-fact">
-            <span className="kicker">Zone</span> {zones.get(q.z) ?? `Zone ${q.z}`}
-          </span>
-        ) : null}
-        {q?.bcFor ? (
-          <span className="pq-fact small muted">
-            Optional breadcrumb to {ctx.info.get(q.bcFor)?.n ?? `quest ${q.bcFor}`}
-          </span>
-        ) : null}
-        <a className="pq-wh" href={questUrl(row.id)} target="_blank" rel="noreferrer">
-          Wowhead ↗
-        </a>
-      </div>
-      {q?.obj ? <blockquote className="pq-obj">{q.obj}</blockquote> : null}
-      {!q ? <p className="muted">No QuestieDB details for this quest yet.</p> : null}
-
-      {q?.start?.length || q?.end?.length ? (
-        <section className="pq-sec pq-where">
-          <div className="pq-actors">
-            {(q.start ?? []).map((a) => (
-              <ActorCard key={`s${a.k}${a.id}`} title="Pick up" a={a} zones={zones} />
-            ))}
-            {(q.end ?? []).map((a) => (
-              <ActorCard key={`e${a.k}${a.id}`} title="Turn in" a={a} zones={zones} />
-            ))}
-          </div>
-          {first ? <QuestMap zone={first[0]} pins={pins} zones={zones} /> : null}
-        </section>
-      ) : null}
-
-      <section className="pq-sec">
-        <h5>Party</h5>
-        <table className="pq-party nosort">
-          <tbody>
-            {ctx.list.map((c, i) => {
-              const s = row.status[i]
-              const d = difficulty(q?.ql, c.level)
-              return (
-                <tr key={c.slug}>
-                  <td className="pq-who">
-                    <MemberAvatar c={c} size={22} /> <span style={{ color: classColor(c.classId) }}>{c.name}</span>
-                  </td>
-                  <td>
-                    <span
-                      className={`lvl-pill q-${d}`}
-                      data-tip-text={`${c.name} is level ${c.level}${q?.ql ? ` – this quest is ${DIFF_WORD[d]} for them` : ''}`}
-                    >
-                      {c.level}
-                    </span>
-                  </td>
-                  <td>
-                    <StatusChip c={c} s={s} />
-                  </td>
-                  <td className="pq-next">
-                    <NextAction c={c} s={s} id={row.id} q={q} ctx={ctx} />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </section>
-
-      <Chain id={row.id} ctx={ctx} />
-    </div>
-  )
-}
-
-export function QuestRow({ row, list, info, zones, level, focus }: Ctx & { row: PartyQuestRow; focus: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <details className="pq" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        <span className="pq-pills">
-          <LevelPill ql={row.info?.ql} level={level} />
-          <ReqPill rl={row.info?.rl} level={level} />
-        </span>
-        <span className="pq-name">
-          <QuestLink id={row.id} name={row.name} />
-          {row.holders >= 2 ? (
-            <span className="pq-tag" data-tip-text={`${row.holders} members have it`}>
-              ×{row.holders}
-            </span>
-          ) : null}
-        </span>
-        <span className="pq-chips">
-          {list.map((c, i) => (
-            <StatusChip key={c.slug} c={c} s={row.status[i]} focus={c.slug === focus} />
-          ))}
-        </span>
-      </summary>
-      {open ? <Details row={row} ctx={{ list, info, zones, level }} /> : null}
-    </details>
   )
 }
 

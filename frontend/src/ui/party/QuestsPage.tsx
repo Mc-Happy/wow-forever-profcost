@@ -1,21 +1,29 @@
-// Party quests page: what to quest together, where to go, what each member should pick up first and who needs to
-// catch up – built from every member's quest log (Blizzard) and QuestieDB's quest details.
-import { useState } from 'react'
-import type { Character } from '../../domain/character'
+// Party quests page, in three panels: Plan (what to do tonight: counts, where to go, who must catch up), Pick-ups
+// (one card per quest giver) and Quest log (zones rail, member grid, sticky detail panel). Built from every member's
+// quest log (Blizzard) and QuestieDB's quest details.
+import { useMemo, useState } from 'react'
 import {
   canJoin,
   perspectiveLevel,
-  pickups,
   questSummary,
-  wayCommand,
   zonePlan,
   type PartyQuestRow,
+  type ZoneGroup,
 } from '../../domain/quests'
 import { Empty } from '../blocks'
-import { classColor } from '../character/classes'
-import { CopyWay, LevelPill, QuestLink, QuestRow, ReqPill, usePartyQuests } from './Quests'
+import { GridLegend, QuestGrid } from './QuestGrid'
+import { QuestPanel } from './QuestPanel'
+import { QuestPickups } from './QuestPickups'
+import { LevelPill, NextAction, QuestLink, ReqPill, usePartyQuests, useSiteHeadHeight, type Ctx } from './Quests'
+import { QuestIcon } from './questIcons'
 import { MemberAvatar, usePartyChars } from './shared'
 
+type Pane = 'plan' | 'pickups' | 'log'
+const PANES: [Pane, string][] = [
+  ['plan', 'Plan'],
+  ['pickups', 'Pick-ups'],
+  ['log', 'Quest log'],
+]
 type Show = 'all' | 'join' | 'together' | 'catchup'
 const SHOWS: [Show, string][] = [
   ['all', 'All quests in progress'],
@@ -23,7 +31,8 @@ const SHOWS: [Show, string][] = [
   ['join', 'Someone can join'],
   ['catchup', 'Needs catch-up'],
 ]
-type Group = 'zone' | 'level'
+type Rail = 'zone' | 'level'
+const CATCHUP_TOP = 10
 
 function matches(r: PartyQuestRow, show: Show, members: number, who: number): boolean {
   const st = who >= 0 ? [r.status[who]] : r.status
@@ -39,76 +48,127 @@ function matches(r: PartyQuestRow, show: Show, members: number, who: number): bo
   }
 }
 
-function PickupRun({ list, rows, zones }: { list: Character[]; rows: PartyQuestRow[]; zones: Map<number, string> }) {
-  const runs = pickups(list, rows)
-  return (
-    <section className="block pq-run">
-      <h3>Pick-up run</h3>
-      <p className="small muted">Quests each member can pick up right now to join the others, by quest giver.</p>
-      <div className="pq-run-grid">
-        {list.map((c, i) => (
-          <div key={c.slug} className="pq-run-col" style={{ '--cls': classColor(c.classId) } as React.CSSProperties}>
-            <h4>
-              <MemberAvatar c={c} size={24} /> {c.name} <span className="muted small">lvl {c.level}</span>
-            </h4>
-            {runs[i].length ? (
-              <ul>
-                {runs[i].map((p, k) => {
-                  const at = p.actor?.at[0]
-                  return (
-                    <li key={k}>
-                      <div className="pq-run-giver">
-                        <b>{p.actor?.name ?? 'Unknown quest giver'}</b>
-                        {at ? (
-                          <span className="muted small">
-                            {' '}
-                            {zones.get(at[0]) ?? `zone ${at[0]}`} {at[1].toFixed(0)}, {at[2].toFixed(0)}
-                          </span>
-                        ) : null}
-                        {at && p.actor ? <CopyWay cmd={wayCommand(p.actor, at, zones)} label="/way" /> : null}
-                      </div>
-                      <ul className="pq-run-quests">
-                        {p.quests.map((q) => (
-                          <li key={q.id}>
-                            <LevelPill ql={q.info?.ql} level={c.level} who={c.name} />{' '}
-                            <QuestLink id={q.id} name={q.name} />{' '}
-                            <span className="muted small" data-tip-text={`${q.holders} member(s) already have it`}>
-                              ×{q.holders}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p className="small muted">Nothing to pick up – in sync with the party.</p>
-            )}
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-/** Quests by recommended-level band of 5 (-1 = unknown level). */
-function bands(rows: PartyQuestRow[]): Map<number, PartyQuestRow[]> {
+/** Quests by recommended-level band of 5 (-1 = unknown level), lowest first. */
+function bands(rows: PartyQuestRow[]): [number, PartyQuestRow[]][] {
   const out = new Map<number, PartyQuestRow[]>()
   for (const r of rows) {
     const b = r.info?.ql ? Math.floor(r.info.ql / 5) * 5 : -1
     out.set(b, [...(out.get(b) ?? []), r])
   }
-  return out
+  return [...out].sort((a, b) => (a[0] < 0 ? 1 : b[0] < 0 ? -1 : a[0] - b[0]))
+}
+
+function ZoneCard({ z, ctx, onOpen }: { z: ZoneGroup; ctx: Ctx; onOpen: () => void }) {
+  const top = z.rows.filter((r) => r.holders >= 2).slice(0, 3)
+  const locked = z.rows.filter((r) => r.status.some((s) => s.state === 'locked')).length
+  return (
+    <div className="pq-zone-card">
+      <div className="pq-zone-head">
+        <h4>{z.name}</h4>
+        {z.levels ? (
+          <span className="pq-range">
+            <LevelPill ql={z.levels[0]} level={ctx.level} />
+            {z.levels[1] !== z.levels[0] ? (
+              <>
+                –<LevelPill ql={z.levels[1]} level={ctx.level} />
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+      <p className="small">
+        <b>{z.together}</b> together · <b>{z.joinable}</b> to pick up · <b>{locked}</b> catch-up ·{' '}
+        <span className="muted">{z.rows.length} in total</span>
+      </p>
+      {top.length ? (
+        <ul className="pq-zone-top">
+          {top.map((r) => (
+            <li key={r.id}>
+              <QuestIcon q={r.info} size={18} /> <LevelPill ql={r.info?.ql} level={ctx.level} />{' '}
+              <QuestLink id={r.id} name={r.name} /> <span className="muted small">×{r.holders}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <button type="button" className="secondary pq-zone-open" onClick={onOpen}>
+        Open in quest log →
+      </button>
+    </div>
+  )
+}
+
+/** Who is locked behind earlier quests, and where to start catching up (one line per member and quest). */
+function CatchUpList({
+  rows,
+  ctx,
+  only,
+  onOpen,
+}: {
+  rows: PartyQuestRow[]
+  ctx: Ctx
+  only: number
+  onOpen: (id: number) => void
+}) {
+  const [all, setAll] = useState(false)
+  // one line per quest: who is locked on it (the next action is the first locked member's)
+  const items = rows
+    .flatMap((r) => {
+      if (r.holders < 1) return []
+      const who = r.status.flatMap((st, i) => ((only < 0 || i === only) && st.state === 'locked' ? [i] : []))
+      return who.length ? [{ r, who }] : []
+    })
+    .sort((a, b) => b.r.holders - a.r.holders || (a.r.info?.ql ?? 99) - (b.r.info?.ql ?? 99))
+  if (!items.length) return <p className="small muted">Nobody is locked behind earlier quests.</p>
+  const shown = all ? items : items.slice(0, CATCHUP_TOP)
+  return (
+    <>
+      <ul className="pq-catchup">
+        {shown.map(({ r, who }) => {
+          const c = ctx.list[who[0]]
+          return (
+            <li key={r.id}>
+              <span className="pq-who-needs" data-tip-text={`Locked: ${who.map((i) => ctx.list[i].name).join(', ')}`}>
+                {who.map((i) => (
+                  <MemberAvatar key={i} c={ctx.list[i]} size={20} />
+                ))}
+              </span>
+              <button type="button" className="linkish pq-pick" onClick={() => onOpen(r.id)}>
+                <QuestIcon q={r.info} size={18} />
+                <LevelPill ql={r.info?.ql} level={ctx.level} /> <span className="pq-pick-name">{r.name}</span>
+                <span className="muted small">×{r.holders}</span>
+              </button>
+              <span className="pq-next small">
+                <NextAction c={c} s={r.status[who[0]]} id={r.id} q={r.info} ctx={ctx} />
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {items.length > CATCHUP_TOP ? (
+        <button type="button" className="secondary pq-more" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${items.length}`}
+        </button>
+      ) : null}
+    </>
+  )
 }
 
 export function QuestsPage() {
   const { list, loading } = usePartyChars()
-  const { info, zones, rows } = usePartyQuests(list)
+  const { info, zones, factions, rows } = usePartyQuests(list)
+  const [pane, setPane] = useState<Pane>('plan')
   const [who, setWho] = useState('')
   const [show, setShow] = useState<Show>('all')
-  const [group, setGroup] = useState<Group>('zone')
+  const [rail, setRail] = useState<Rail>('zone')
+  const [place, setPlace] = useState('')
   const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<number>()
+  useSiteHeadHeight(pane === 'log')
+  const n = list.length
+  const idx = list.findIndex((c) => c.slug === who)
+  const level = perspectiveLevel(list, who)
+  const ctx: Ctx = useMemo(() => ({ list, info, zones, factions, level }), [list, info, zones, factions, level])
+
   if (!list.length) {
     return loading ? (
       <p className="muted">Loading the party…</p>
@@ -119,62 +179,79 @@ export function QuestsPage() {
   if (!list.some((c) => c.activeQuests)) {
     return <Empty title="No quest logs yet" hint="Quest logs appear after each member's next refresh." />
   }
-  const n = list.length
-  const idx = list.findIndex((c) => c.slug === who)
-  const level = perspectiveLevel(list, who)
+
   const s = questSummary(rows, n)
   const plan = zonePlan(rows, zones, n)
   const best = plan.find((z) => z.zone && z.together)
   const q = query.trim().toLowerCase()
-  const shown = rows.filter(
+  const filtered = rows.filter(
     (r) =>
       matches(r, show, n, idx) &&
       (!q || r.name.toLowerCase().includes(q) || (zones.get(r.info?.z ?? 0) ?? '').toLowerCase().includes(q)),
   )
-  const groups =
-    group === 'zone'
-      ? zonePlan(shown, zones, n).map((g) => ({
+  const railItems =
+    rail === 'zone'
+      ? zonePlan(filtered, zones, n).map((g) => ({
           key: `z${g.zone}`,
           title: g.name,
           rows: g.rows,
           levels: g.levels,
           together: g.together,
-          joinable: g.joinable,
         }))
-      : [...bands(shown)]
-          .sort((a, b) => a[0] - b[0])
-          .map(([band, rs]) => ({
-            key: `l${band}`,
-            title: band < 0 ? 'Unknown level' : `Level ${band}–${band + 4}`,
-            rows: [...rs].sort((a, b) => (a.info?.ql ?? 0) - (b.info?.ql ?? 0)),
-            levels: null as [number, number] | null,
-            together: rs.filter((r) => r.holders === n).length,
-            joinable: rs.filter((r) => r.status.some((x) => x.state === 'available')).length,
-          }))
+      : bands(filtered).map(([band, rs]) => ({
+          key: `l${band}`,
+          title: band < 0 ? 'Unknown level' : `Level ${band}–${band + 4}`,
+          rows: [...rs].sort((a, b) => (a.info?.ql ?? 0) - (b.info?.ql ?? 0)),
+          levels: null as [number, number] | null,
+          together: rs.filter((r) => n > 1 && r.holders === n).length,
+        }))
+  const current = railItems.find((g) => g.key === place)
+  const shown = current ? current.rows : filtered
+  const sel = shown.find((r) => r.id === selected) ?? shown[0]
+
+  const openLog = (opts: { show?: Show; place?: string; id?: number }) => {
+    setPane('log')
+    setShow(opts.show ?? 'all')
+    setRail('zone')
+    setQuery('')
+    setPlace(opts.place ?? '')
+    if (opts.id !== undefined) setSelected(opts.id)
+  }
   const card = (key: Show, title: string, value: number, sub: string) => (
-    <button
-      type="button"
-      className={`card pq-card${show === key ? ' on' : ''}`}
-      onClick={() => setShow(show === key ? 'all' : key)}
-    >
+    <button type="button" className="card pq-card" onClick={() => openLog({ show: key })}>
       <h3>{title}</h3>
       <div className="big">{value}</div>
       <div className="sub">{sub}</div>
     </button>
   )
   const source = list.find((c) => c.questInfo?.source)?.questInfo?.source
+
   return (
     <div className="party party-quests-page">
       <section className="block panel-head">
         <div className="ph-top">
           <h2>Party quests</h2>
+          <div className="tool-pills pq-tabs" role="tablist" aria-label="Party quests panels">
+            {PANES.map(([k, t]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={pane === k}
+                className={pane === k ? 'on' : ''}
+                onClick={() => setPane(k)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
         <p className="ph-desc">
-          What you can quest together, where to go and what each member should pick up first. Based on every
-          member&apos;s quest log as of their last logout.
+          What you can quest together, what to pick up first and who needs to catch up – from every member&apos;s quest
+          log as of their last logout.
         </p>
         <div className="dg-controls">
-          <label data-tip-text="Colour levels and judge 'can join' for one member, or the lowest-level member">
+          <label data-tip-text="Colour levels and judge pick-ups for one member, or for the lowest-level member">
             Perspective{' '}
             <select value={who} onChange={(e) => setWho(e.target.value)}>
               <option value="">Whole party (lvl {perspectiveLevel(list, '')})</option>
@@ -185,97 +262,160 @@ export function QuestsPage() {
               ))}
             </select>
           </label>
-          <label>
-            Show{' '}
-            <select value={show} onChange={(e) => setShow(e.target.value as Show)}>
-              {SHOWS.map(([k, l]) => (
-                <option key={k} value={k}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Group by{' '}
-            <select value={group} onChange={(e) => setGroup(e.target.value as Group)}>
-              <option value="zone">Zone</option>
-              <option value="level">Level</option>
-            </select>
-          </label>
-          <input
-            type="search"
-            className="dg-loot"
-            placeholder="Find a quest or zone…"
-            aria-label="Find a quest or zone"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
         </div>
       </section>
 
-      <div className="cards party-sum">
-        {card(
-          'together',
-          'Quest together',
-          s.together,
-          best ? `best zone: ${best.name} (${best.together})` : 'no quest everyone has',
-        )}
-        {card('all', 'Shared', s.shared, `of ${rows.length} quests in progress have 2+ members`)}
-        {card('join', 'Can join', s.joinable, 'quests someone can still pick up')}
-        {card('catchup', 'Catch-up', s.catchUp, 'someone is locked behind earlier quests')}
-      </div>
-
-      <PickupRun
-        list={idx >= 0 ? [list[idx]] : list}
-        rows={idx >= 0 ? rows.map((r) => ({ ...r, status: [r.status[idx]] })) : rows}
-        zones={zones}
-      />
-
-      {groups.length ? (
-        groups.map((g) => (
-          <section key={g.key} className="block pq-group">
-            <div className="pq-group-head">
-              <h3>{g.title}</h3>
-              {g.levels ? (
-                <span className="pq-range">
-                  <LevelPill ql={g.levels[0]} level={level} />
-                  {g.levels[1] !== g.levels[0] ? (
-                    <>
-                      –<LevelPill ql={g.levels[1]} level={level} />
-                    </>
-                  ) : null}
-                </span>
-              ) : null}
-              <span className="muted small">
-                {g.rows.length} quest{g.rows.length === 1 ? '' : 's'}
-                {g.together ? ` · ${g.together} together` : ''}
-                {g.joinable ? ` · ${g.joinable} to pick up` : ''}
-              </span>
-            </div>
-            <div className="pq-list">
-              {g.rows.map((r) => (
-                <QuestRow key={r.id} row={r} list={list} info={info} zones={zones} level={level} focus={who} />
-              ))}
+      {pane === 'plan' ? (
+        <>
+          <div className="cards party-sum">
+            {card(
+              'together',
+              'Quest together',
+              s.together,
+              best ? `best zone: ${best.name} (${best.together})` : 'no quest everyone has',
+            )}
+            {card('all', 'Shared', s.shared, `of ${rows.length} quests in progress have 2+ members`)}
+            {card('join', 'Can join', s.joinable, 'quests someone can still pick up')}
+            {card('catchup', 'Catch-up', s.catchUp, 'someone is locked behind earlier quests')}
+          </div>
+          <section className="block">
+            <h3>Where to go</h3>
+            <p className="small muted">Zones with the most quests you can do together.</p>
+            <div className="pq-zone-cards">
+              {plan
+                .filter((z) => z.zone && z.rows.some((r) => r.holders >= 2))
+                .slice(0, 4)
+                .map((z) => (
+                  <ZoneCard key={z.zone} z={z} ctx={ctx} onOpen={() => openLog({ place: `z${z.zone}` })} />
+                ))}
             </div>
           </section>
-        ))
-      ) : (
-        <p className="muted">No quests match.</p>
-      )}
+          <section className="block">
+            <h3>Catch-up</h3>
+            <p className="small muted">Quests a member has that others can&apos;t take yet – and where to start.</p>
+            <CatchUpList rows={rows} ctx={ctx} only={idx} onOpen={(id) => openLog({ id })} />
+          </section>
+        </>
+      ) : null}
+
+      {pane === 'pickups' ? (
+        <section className="block">
+          <QuestPickups list={list} rows={rows} zones={zones} only={idx} onOpen={(id) => openLog({ id })} />
+        </section>
+      ) : null}
+
+      {pane === 'log' ? (
+        <div className="pq-log">
+          <nav className="block pq-rail" aria-label="Zones">
+            <div className="seg small" role="group" aria-label="Group by">
+              {(
+                [
+                  ['zone', 'Zones'],
+                  ['level', 'Levels'],
+                ] as const
+              ).map(([k, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={rail === k}
+                  className={rail === k ? 'on' : ''}
+                  onClick={() => {
+                    setRail(k)
+                    setPlace('')
+                  }}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <ul>
+              <li>
+                <button type="button" className={!current ? 'on' : ''} onClick={() => setPlace('')}>
+                  <span>All</span>
+                  <span className="pq-rail-n">{filtered.length}</span>
+                </button>
+              </li>
+              {railItems.map((g) => (
+                <li key={g.key}>
+                  <button type="button" className={current?.key === g.key ? 'on' : ''} onClick={() => setPlace(g.key)}>
+                    <span className="pq-rail-name">
+                      {g.title}
+                      {g.levels ? (
+                        <small className="pq-range">
+                          <LevelPill ql={g.levels[0]} level={level} />
+                          {g.levels[1] !== g.levels[0] ? <LevelPill ql={g.levels[1]} level={level} /> : null}
+                        </small>
+                      ) : null}
+                    </span>
+                    <span className="pq-rail-n" data-tip-text={`${g.together} together`}>
+                      {g.rows.length}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <section className="block pq-main">
+            <div className="dg-controls pq-filters">
+              <label>
+                Show{' '}
+                <select value={show} onChange={(e) => setShow(e.target.value as Show)}>
+                  {SHOWS.map(([k, l]) => (
+                    <option key={k} value={k}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <input
+                type="search"
+                className="dg-loot"
+                placeholder="Find a quest or zone…"
+                aria-label="Find a quest or zone"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            {shown.length ? (
+              <QuestGrid
+                rows={shown}
+                ctx={ctx}
+                selected={sel?.id}
+                onSelect={(id) => {
+                  setSelected(id)
+                  // one-column layout: the details sit below the grid
+                  if (window.matchMedia('(max-width: 900px)').matches)
+                    requestAnimationFrame(() => document.querySelector('.pq-panel')?.scrollIntoView({ block: 'start' }))
+                }}
+                focus={who}
+                showZone={!current || rail === 'level'}
+              />
+            ) : (
+              <p className="muted">No quests match.</p>
+            )}
+          </section>
+          <aside className="block pq-panel">{sel ? <QuestPanel row={sel} ctx={ctx} /> : null}</aside>
+        </div>
+      ) : null}
 
       <p className="small muted pq-source">
-        Colours: recommended level <LevelPill ql={level + 5} level={level} /> <LevelPill ql={level + 3} level={level} />{' '}
+        {pane === 'log' ? (
+          <>
+            <GridLegend /> ·{' '}
+          </>
+        ) : null}
+        Levels: <LevelPill ql={level + 5} level={level} /> <LevelPill ql={level + 3} level={level} />{' '}
         <LevelPill ql={level} level={level} /> <LevelPill ql={level - 4} level={level} />{' '}
-        <LevelPill ql={Math.max(1, level - 12)} level={level} /> (hard → trivial for level {level}), required level{' '}
-        <ReqPill rl={level} level={level} /> met <ReqPill rl={level + 2} level={level} /> not yet.
+        <LevelPill ql={Math.max(1, level - 12)} level={level} /> hard → trivial for level {level}, required{' '}
+        <ReqPill rl={level + 2} level={level} /> not yet (shown in lists only while it blocks).
         {source ? (
           <>
             {' '}
-            Quest levels, givers, coordinates and chains:{' '}
+            Quest data:{' '}
             <a href="https://github.com/Questie/QuestieDB" target="_blank" rel="noreferrer">
               {source}
             </a>{' '}
-            (GPLv3).
+            (GPLv3), item icons: Wowhead.
           </>
         ) : null}
       </p>

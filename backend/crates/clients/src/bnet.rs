@@ -360,14 +360,24 @@ impl BnetClient {
     /// Forever quest areas (zones, dungeons, cities): `{"<area id>": name}` from the static namespace. QuestieDB's zone
     /// ids are the same area ids.
     pub async fn quest_areas(&mut self, http: &Http) -> Result<Value, BnetError> {
-        let url = format!("{}/data/wow/quest/area/index?namespace=static-forever-{}&locale=en_GB", self.base, self.region);
+        self.static_names(http, "quest/area/index", "areas").await
+    }
+
+    /// Reputation faction names (`{id: name}`) from the static Forever namespace.
+    pub async fn reputation_factions(&mut self, http: &Http) -> Result<Value, BnetError> {
+        self.static_names(http, "reputation-faction/index", "factions").await
+    }
+
+    /// A static-namespace index (`/data/wow/{path}`) as `{id: name}` from its `list` array.
+    async fn static_names(&mut self, http: &Http, path: &str, list: &str) -> Result<Value, BnetError> {
+        let url = format!("{}/data/wow/{path}?namespace=static-forever-{}&locale=en_GB", self.base, self.region);
         let r = self.get(http, &url, None).await?;
         if r.status != 200 {
-            return Err(BnetError::Api(format!("HTTP {} for the quest areas", r.status)));
+            return Err(BnetError::Api(format!("HTTP {} for {path}", r.status)));
         }
         let v: Value = serde_json::from_slice(&r.body)?;
         Ok(Value::Object(
-            v["areas"].as_array().into_iter().flatten().filter_map(|a| Some((a["id"].as_i64()?.to_string(), a["name"].clone()))).collect(),
+            v[list].as_array().into_iter().flatten().filter_map(|a| Some((a["id"].as_i64()?.to_string(), a["name"].clone()))).collect(),
         ))
     }
 

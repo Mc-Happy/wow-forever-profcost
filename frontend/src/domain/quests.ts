@@ -10,7 +10,7 @@ export interface QuestMember {
   classId?: number
   activeQuests?: [number, string][]
   completedQuests?: number[]
-  questInfo?: { quests: Record<string, QuestInfo>; zones: Record<string, string> }
+  questInfo?: { quests: Record<string, QuestInfo>; zones: Record<string, string>; factions?: Record<string, string> }
 }
 
 export type QuestState = 'active' | 'done' | 'available' | 'locked' | 'low' | 'na' | 'unknown'
@@ -23,18 +23,62 @@ export interface MemberStatus {
   reason?: string
 }
 
-/** Quest details and zone names from every member's file. */
+/** QuestieDB's negative `zoneOrSort` values: quest categories rather than zones. */
+export const QUEST_SORT: Record<string, string> = {
+  '-1': 'Epic',
+  '-22': 'Seasonal',
+  '-24': 'Herbalism',
+  '-25': 'Battlegrounds',
+  '-61': 'Warlock',
+  '-81': 'Warrior',
+  '-82': 'Shaman',
+  '-101': 'Fishing',
+  '-121': 'Blacksmithing',
+  '-141': 'Paladin',
+  '-161': 'Mage',
+  '-162': 'Rogue',
+  '-181': 'Alchemy',
+  '-182': 'Leatherworking',
+  '-201': 'Engineering',
+  '-221': 'Treasure Map',
+  '-261': 'Hunter',
+  '-262': 'Priest',
+  '-263': 'Druid',
+  '-264': 'Tailoring',
+  '-284': 'Special',
+  '-304': 'Cooking',
+  '-324': 'First Aid',
+  '-344': 'Legendary',
+  '-364': 'Darkmoon Faire',
+  '-365': "Ahn'Qiraj War",
+  '-366': 'Lunar Festival',
+  '-367': 'Reputation',
+  '-368': 'Invasion',
+  '-369': 'Midsummer',
+  '-370': 'Brewfest',
+  '-371': 'Inscription',
+  '-372': 'Death Knight',
+  '-373': 'Heroic',
+  '-374': 'Noblegarden',
+  '-375': "Pilgrim's Bounty",
+  '-376': 'Love is in the Air',
+}
+
+/** Quest details, zone and faction names from every member's file. */
 export function mergeQuestInfo(members: QuestMember[]): {
   quests: Map<number, QuestInfo>
   zones: Map<number, string>
+  factions: Map<number, string>
 } {
   const quests = new Map<number, QuestInfo>()
-  const zones = new Map<number, string>()
+  const zones = new Map<number, string>(Object.entries(QUEST_SORT).map(([k, v]) => [Number(k), v]))
+  const factions = new Map<number, string>()
   for (const m of members) {
     for (const [id, q] of Object.entries(m.questInfo?.quests ?? {})) quests.set(Number(id), q)
     for (const [id, z] of Object.entries(m.questInfo?.zones ?? {})) zones.set(Number(id), z)
+    for (const [id, f] of Object.entries(m.questInfo?.factions ?? {})) factions.set(Number(id), f)
   }
-  return { quests, zones }
+  return { quests, zones, factions }
 }
 
 const bit = (mask: number, id: number) => Math.floor(mask / 2 ** (id - 1)) % 2 === 1
@@ -138,6 +182,9 @@ export function difficulty(
 export const reqTone = (rl: number | undefined, level: number): 'req-ok' | 'req-no' =>
   !rl || level >= rl ? 'req-ok' : 'req-no'
 
+/** Lists show the required level only when it still blocks `level` (a met requirement is noise there). */
+export const showReq = (rl: number | undefined, level: number): boolean => !!rl && level < rl
+
 export interface QuestSummary {
   /** every member has it */
   together: number
@@ -201,29 +248,53 @@ export function zonePlan(rows: PartyQuestRow[], zones: Map<number, string>, memb
     )
 }
 
-export interface Pickup {
-  /** the quest giver ("?" actor when QuestieDB has none) */
+export interface GiverPickup {
+  /** the quest giver (null when QuestieDB has none) */
   actor: QuestActor | null
-  quests: { id: number; name: string; info?: QuestInfo; holders: number }[]
+  /** quests to pick up here, with the member indices who can pick each one up now */
+  quests: { row: PartyQuestRow; who: number[] }[]
+  /** pick-ups in total (quests × members) */
+  picks: number
+}
+
+export interface PickupZone {
+  /** the givers' zone (0 = unknown) */
+  zone: number
+  name: string
+  givers: GiverPickup[]
+  picks: number
 }
 
 /**
- * Per member: quests they can pick up right now that someone else already has, grouped by quest giver – a short
- * pick-up run before heading out together. Givers with the most quests first.
+ * Quests members can pick up right now that someone else already has, one card per quest giver (not per member), by
+ * the giver's zone – a pick-up run before heading out together. Busiest zones and givers first.
  */
-export function pickups(members: QuestMember[], rows: PartyQuestRow[]): Pickup[][] {
-  return members.map((_, i) => {
-    const by = new Map<string, Pickup>()
-    for (const r of rows) {
-      if (r.status[i]?.state !== 'available' || r.holders < 1) continue
-      const actor = r.info?.start?.[0] ?? null
-      const key = actor ? `${actor.k}${actor.id}` : '?'
-      const p = by.get(key) ?? { actor, quests: [] }
-      p.quests.push({ id: r.id, name: r.name, ...(r.info ? { info: r.info } : {}), holders: r.holders })
-      by.set(key, p)
-    }
-    return [...by.values()].sort((a, b) => b.quests.length - a.quests.length)
-  })
+export function giverPickups(rows: PartyQuestRow[], zones: Map<number, string>, only = -1): PickupZone[] {
+  const givers = new Map<string, GiverPickup>()
+  for (const r of rows) {
+    if (r.holders < 1) continue
+    const who = r.status.flatMap((s, i) => (s.state === 'available' && (only < 0 || i === only) ? [i] : []))
+    if (!who.length) continue
+    const actor = r.info?.start?.[0] ?? null
+    const key = actor ? `${actor.k}${actor.id}` : '?'
+    const g = givers.get(key) ?? { actor, quests: [], picks: 0 }
+    g.quests.push({ row: r, who })
+    g.picks += who.length
+    givers.set(key, g)
+  }
+  const by = new Map<number, GiverPickup[]>()
+  for (const g of givers.values()) {
+    const z = g.actor?.at[0]?.[0] ?? 0
+    by.set(z, [...(by.get(z) ?? []), g])
+  }
+  return [...by]
+    .map(([zone, gs]) => ({
+      zone,
+      name: zone ? (zones.get(zone) ?? `Zone ${zone}`) : 'Unknown location',
+      givers: gs.sort((a, b) => b.picks - a.picks || b.quests.length - a.quests.length),
+      picks: gs.reduce((n, g) => n + g.picks, 0),
+    }))
+    .sort((a, b) => (a.zone ? 0 : 1) - (b.zone ? 0 : 1) || b.picks - a.picks || a.name.localeCompare(b.name))
 }
 
 /** The level colours are judged against: the chosen member's, else the lowest in the party (the practical limit). */

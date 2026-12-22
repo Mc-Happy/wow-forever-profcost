@@ -6,11 +6,12 @@ import {
   mergeQuestInfo,
   partyQuests,
   perspectiveLevel,
-  pickups,
+  giverPickups,
   questChain,
   questStatus,
   questSummary,
   reqTone,
+  showReq,
   wayCommand,
   zonePlan,
   type QuestMember,
@@ -36,10 +37,17 @@ const a: QuestMember = {
     [2, 'Two'],
   ],
   completedQuests: [1],
-  questInfo: { quests, zones: { '40': 'Westfall' } },
+  questInfo: { quests, zones: { '40': 'Westfall' }, factions: { '72': 'Stormwind' } },
 }
 const b: QuestMember = { slug: 'b', level: 20, raceId: 4, activeQuests: [[2, 'Two']], completedQuests: [7] }
 const info = mergeQuestInfo([a, b])
+
+describe('mergeQuestInfo', () => {
+  it('merges faction names and names quest categories', () => {
+    expect(info.factions.get(72)).toBe('Stormwind')
+    expect(info.zones.get(-22)).toBe('Seasonal')
+  })
+})
 
 describe('questStatus', () => {
   it('covers every state', () => {
@@ -103,16 +111,21 @@ describe('co-op helpers', () => {
     const z = zonePlan(rows, info.zones, 3)
     expect(z.map((g) => [g.name, g.rows.length, g.together, g.levels])).toEqual([['Unknown zone', 2, 1, [13, 33]]])
   })
-  it('lists pick-ups per member by quest giver', () => {
-    const giver = { k: 'npc' as const, id: 7, name: 'Gryan', at: [] as [number, number, number][] }
+  it('lists pick-ups by quest giver, with who should pick each one up', () => {
+    const giver = { k: 'npc' as const, id: 7, name: 'Gryan', at: [[40, 1, 2]] as [number, number, number][] }
     const withGiver = new Map(info.quests).set(5, { n: 'Five', start: [giver] })
     const d: QuestMember = { slug: 'd', level: 20, activeQuests: [[5, 'Five']], completedQuests: [] }
-    const p = pickups([a, d], partyQuests([a, d], withGiver))
-    expect(p[0].map((x) => [x.actor?.name, x.quests.map((q) => q.id)])).toEqual([['Gryan', [5]]])
-    expect(p[1]).toEqual([])
+    const e: QuestMember = { slug: 'e', level: 20, activeQuests: [], completedQuests: [] }
+    const rows = partyQuests([a, d, e], withGiver)
+    const p = giverPickups(rows, info.zones)
+    expect(p.map((z) => [z.name, z.picks])).toEqual([['Westfall', 2]])
+    expect(p[0].givers[0].quests.map((q) => [q.row.id, q.who])).toEqual([[5, [0, 2]]])
+    expect(giverPickups(rows, info.zones, 2)[0].givers[0].quests[0].who).toEqual([2])
+    expect(giverPickups(rows, info.zones, 1)).toEqual([])
   })
   it('colours required levels and picks the perspective level', () => {
     expect([reqTone(38, 40), reqTone(38, 36), reqTone(undefined, 1)]).toEqual(['req-ok', 'req-no', 'req-ok'])
+    expect([showReq(38, 40), showReq(38, 36), showReq(undefined, 1)]).toEqual([false, true, false])
     expect([perspectiveLevel([a, c], ''), perspectiveLevel([a, c], 'a')]).toEqual([12, 20])
   })
 })
