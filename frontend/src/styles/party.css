@@ -666,3 +666,95 @@ button.dg-chip:hover {
   background: color-mix(in srgb, var(--panel) 92%, black);
   font-size: 13px;
 }
+
+/* progress: ranking, gaps, hover */
+.progress .ph-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.progress .seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress .seg button {
+  all: unset;
+  cursor: pointer;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--ivory-2);
+}
+.progress .seg button.on {
+  background: color-mix(in srgb, var(--sand) 22%, transparent);
+  color: #fff;
+}
+.progress .seg button:focus-visible {
+  outline: 2px solid var(--sand);
+  outline-offset: -2px;
+}
+.prog-who {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.prog-rank {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  color: var(--ivory-2);
+}
+.prog-rank.top {
+  border-color: var(--sand);
+  color: var(--sand);
+}
+.gap {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ff9b8f;
+  background: rgba(255, 110, 95, 0.12);
+}
+.spark-box {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.spark-guide {
+  stroke: var(--ivory-2);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.spark-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.spark-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-10%);
+  z-index: 10;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #031522;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.spark-tip.left {
+  transform: translateX(-90%);
+}

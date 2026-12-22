@@ -1,6 +1,6 @@
 // Party activity: what changed for each member (level-ups, new gear, enchants, skill milestones) from the hourly
 // change logs, plus level / gear score progress with a pace and ETA line.
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Character } from '../../domain/character'
 import { WH_URL } from '../../domain/constants'
 import { gearScore } from '../../domain/gearquest'
@@ -203,7 +203,30 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
   )
 }
 
-/** Small step chart of one value over time (level / gear score). */
+const when = (t: number) =>
+  new Date(t * 1000).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+const shortDay = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+/** Gap to the party's best ("−7"), with who leads; nothing for the leader. */
+function Gap({ diff, lead, unit }: { diff: number; lead: string; unit: string }) {
+  if (diff <= 0) return null
+  return (
+    <span className="gap" data-tip-text={`${diff} ${unit} behind ${lead}`}>
+      −{diff}
+    </span>
+  )
+}
+
+/**
+ * Small step chart of one value over time (level / gear score). Hover (or touch) shows the date and the value at
+ * that moment; the start date and "now" sit under the line.
+ */
 function Spark({
   label,
   pts,
@@ -211,6 +234,7 @@ function Spark({
   t0,
   t1,
   fmt,
+  gap,
 }: {
   label: string
   pts: { t: number; v: number }[]
@@ -218,7 +242,9 @@ function Spark({
   t0: number
   t1: number
   fmt: (v: number) => string
+  gap?: React.ReactNode
 }) {
+  const [hover, setHover] = useState<{ f: number; t: number; v: number; at: number } | null>(null)
   // drawn in a fixed box and stretched to the column (labels stay HTML, so text never distorts)
   const [w, h] = [200, 32]
   const vs = pts.map((p) => p.v)
@@ -231,6 +257,18 @@ function Spark({
   })
   if (pts.length) d += ` H${x(t1).toFixed(1)}`
   const [first, last] = [vs[0], vs[vs.length - 1]]
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
+    const t = t0 + f * (t1 - t0)
+    // the value in effect at t: the last change at or before it
+    let i = -1
+    pts.forEach((p, k) => {
+      if (p.t <= t) i = k
+    })
+    if (i < 0) return setHover(null)
+    setHover({ f, t, v: pts[i].v, at: pts[i].t })
+  }
   return (
     <div className="prog-chart">
       <div className="spark-head small">
@@ -239,27 +277,72 @@ function Spark({
           <span>
             {fmt(first) !== fmt(last) ? <span className="muted">{fmt(first)} → </span> : null}
             <b>{fmt(last)}</b>
+            {gap}
           </span>
         ) : (
           <span className="muted">…</span>
         )}
       </div>
       {pts.length ? (
-        <svg
-          className="spark"
-          viewBox={`0 0 ${w} ${h}`}
-          preserveAspectRatio="none"
-          role="img"
-          aria-label={`${label}: ${fmt(first)} → ${fmt(last)}`}
-        >
-          <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
+        <div className="spark-box" onPointerMove={move} onPointerLeave={() => setHover(null)}>
+          <svg
+            className="spark"
+            viewBox={`0 0 ${w} ${h}`}
+            preserveAspectRatio="none"
+            role="img"
+            aria-label={`${label}: ${fmt(first)} on ${shortDay(pts[0].t)}, ${fmt(last)} now`}
+          >
+            <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            {hover ? (
+              <line
+                x1={hover.f * w}
+                x2={hover.f * w}
+                y1={0}
+                y2={h}
+                className="spark-guide"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+          </svg>
+          {hover ? (
+            <div className={`spark-tip${hover.f > 0.6 ? ' left' : ''}`} style={{ left: `${hover.f * 100}%` }}>
+              <b>{fmt(hover.v)}</b> <span className="muted">{label.toLowerCase()}</span>
+              <div className="muted">{when(hover.t)}</div>
+              {Math.abs(hover.at - hover.t) > 3600 ? <div className="muted">since {when(hover.at)}</div> : null}
+            </div>
+          ) : null}
+          <div className="spark-axis muted">
+            <span>{shortDay(t0)}</span>
+            <span>now</span>
+          </div>
+        </div>
       ) : null}
     </div>
   )
 }
 
-function ProgressRow({ c, log, t0, now }: { c: Character; log: HistLog; t0: number; now: number }) {
+interface Standing {
+  gs: number | null
+  lvl: number
+}
+
+function ProgressRow({
+  c,
+  log,
+  t0,
+  now,
+  rank,
+  lead,
+  onGs,
+}: {
+  c: Character
+  log: HistLog
+  t0: number
+  now: number
+  rank: number
+  lead: { gs: number | null; gsWho: string; lvl: number; lvlWho: string }
+  onGs: (slug: string, gs: number | null) => void
+}) {
   const gq = useCharGq(c)
   const gs = useMemo(() => {
     if (!gq.ctx) return []
@@ -273,6 +356,10 @@ function ProgressRow({ c, log, t0, now }: { c: Character; log: HistLog; t0: numb
     }
     return out
   }, [gq.ctx, gq.tips, c, log])
+  const current = gq.score?.score ?? null
+  useEffect(() => onGs(c.slug, current), [c.slug, current, onGs])
+  // end on today's score (the one the roster card and the gaps use)
+  const gsPts = useMemo(() => (current == null ? gs : [...gs, { t: now, v: current }]), [gs, current, now])
   const pace = levelPace(log, now)
   const target = nextMilestone(c.level)
   const eta = target ? etaDays(log, target, now) : null
@@ -280,31 +367,103 @@ function ProgressRow({ c, log, t0, now }: { c: Character; log: HistLog; t0: numb
   return (
     <div className="prog-row">
       <div className="prog-who">
-        <b style={{ color }}>{c.name}</b>
-        <div className="small muted">
-          {pace ? `${pace.perDay.toFixed(1)} levels / played day` : 'no level-ups lately'}
-          {eta ? ` · ≈ ${target} in ${eta} play day${eta === 1 ? '' : 's'}` : ''}
+        <span className={`prog-rank${rank === 1 ? ' top' : ''}`} aria-label={`rank ${rank}`}>
+          {rank}
+        </span>
+        <div>
+          <b style={{ color }}>{c.name}</b>
+          <div className="small muted">
+            {pace ? `${pace.perDay.toFixed(1)} levels / played day` : 'no level-ups lately'}
+            {eta ? ` · ≈ ${target} in ${eta} play day${eta === 1 ? '' : 's'}` : ''}
+          </div>
         </div>
       </div>
-      <Spark label="Level" pts={levelSeries(log)} color={color} t0={t0} t1={now} fmt={(v) => String(v)} />
-      <Spark label="Gear score" pts={gs} color="var(--sand)" t0={t0} t1={now} fmt={(v) => v.toFixed(0)} />
+      <Spark
+        label="Level"
+        pts={levelSeries(log)}
+        color={color}
+        t0={t0}
+        t1={now}
+        fmt={(v) => String(v)}
+        gap={<Gap diff={lead.lvl - c.level} lead={lead.lvlWho} unit="levels" />}
+      />
+      <Spark
+        label="Gear score"
+        pts={gsPts}
+        color="var(--sand)"
+        t0={t0}
+        t1={now}
+        fmt={(v) => v.toFixed(0)}
+        gap={
+          current != null && lead.gs != null ? (
+            <Gap diff={Math.round(lead.gs) - Math.round(current)} lead={lead.gsWho} unit="GS" />
+          ) : null
+        }
+      />
     </div>
   )
 }
 
+const SORT_KEY = 'profcost.progressSort'
+
 export function PartyProgress({ logs }: { logs: { slug: string; c: Character; log: HistLog }[] }) {
   const [now] = useState(() => Date.now() / 1000)
+  const [by, setBy] = useState<'gs' | 'lvl'>(() => (ls.get(SORT_KEY) === 'lvl' ? 'lvl' : 'gs'))
+  const [scores, setScores] = useState(new Map<string, number | null>())
+  const onGs = useCallback(
+    (slug: string, v: number | null) => setScores((m) => (m.get(slug) === v ? m : new Map(m).set(slug, v))),
+    [],
+  )
   const first = Math.min(...logs.map((l) => l.log.entries[0]?.t ?? now))
   const t0 = Math.max(first, now - 30 * 86400)
+  const st = new Map<string, Standing>(logs.map((l) => [l.slug, { gs: scores.get(l.slug) ?? null, lvl: l.c.level }]))
+  const gsOf = (slug: string) => st.get(slug)?.gs ?? -1
+  const lvlOf = (slug: string) => st.get(slug)?.lvl ?? 0
+  const sorted = [...logs].sort((a, b) =>
+    by === 'gs'
+      ? gsOf(b.slug) - gsOf(a.slug) || lvlOf(b.slug) - lvlOf(a.slug)
+      : lvlOf(b.slug) - lvlOf(a.slug) || gsOf(b.slug) - gsOf(a.slug),
+  )
+  const gsLead = [...logs].sort((a, b) => gsOf(b.slug) - gsOf(a.slug))[0]
+  const lvlLead = [...logs].sort((a, b) => lvlOf(b.slug) - lvlOf(a.slug))[0]
+  const lead = {
+    gs: gsLead && gsOf(gsLead.slug) >= 0 ? gsOf(gsLead.slug) : null,
+    gsWho: gsLead?.c.name ?? '',
+    lvl: lvlLead ? lvlOf(lvlLead.slug) : 0,
+    lvlWho: lvlLead?.c.name ?? '',
+  }
   return (
     <section className="block progress">
-      <h3>Progress</h3>
+      <div className="ph-top">
+        <h3>Progress</h3>
+        <div className="seg small" role="group" aria-label="Rank by">
+          {(
+            [
+              ['gs', 'Gear score'],
+              ['lvl', 'Level'],
+            ] as const
+          ).map(([k, t]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={by === k}
+              className={by === k ? 'on' : ''}
+              onClick={() => {
+                setBy(k)
+                ls.set(SORT_KEY, k)
+              }}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+      </div>
       <p className="small muted">
-        Since {new Date(t0 * 1000).toLocaleDateString()} (last 30 days at most). Pace counts days with any recorded
-        change as played.
+        Ranked by {by === 'gs' ? 'gear score' : 'level'}; red numbers are the gap to the party&apos;s best. Hover a
+        chart for the date and value. Pace counts days with any recorded change as played.
       </p>
-      {logs.map((l) => (
-        <ProgressRow key={l.slug} c={l.c} log={l.log} t0={t0} now={now} />
+      {sorted.map((l, i) => (
+        <ProgressRow key={l.slug} c={l.c} log={l.log} t0={t0} now={now} rank={i + 1} lead={lead} onGs={onGs} />
       ))}
     </section>
   )
