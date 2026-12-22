@@ -18,6 +18,7 @@ import { ActivityFeed, PartyProgress, useLastVisit, usePartyHistory } from './Ac
 import { agoText, lastOnline, newSince } from '../../domain/history'
 import { rankDungeons } from '../../domain/dungeons'
 import { useDungeonDrops } from './Dungeons'
+import { PartyRecords, SharedQuests } from './Records'
 
 /** The member's GearQuest gear score (loads the class's lists from the addon's GitHub on first use). */
 function GearLine({ c }: { c: Character }) {
@@ -169,6 +170,24 @@ function MemberCard({
         </div>
         <RoleBadge role={roleOf(c)} />
       </header>
+      {c.guild ? (
+        <p className="mc-guild small">
+          &lt;{c.guild}&gt;
+          {c.guildSize ? <span className="muted"> · {c.guildSize} members</span> : null}
+        </p>
+      ) : null}
+      {c.pets?.length ? (
+        <p className="mc-pets small">
+          <span className="muted">Pets: </span>
+          {c.pets.map((p, i) => (
+            <span key={`${p.name}|${p.creature}`} data-tip-text={p.active ? 'Active pet' : undefined}>
+              {i ? <span className="muted"> · </span> : null}
+              <b>{p.name}</b> {p.level} <span className="muted">{p.creature}</span>
+              {p.active ? ' 🐾' : ''}
+            </span>
+          ))}
+        </p>
+      ) : null}
       <ul className="mc-profs">
         {shown.map((p) => (
           <li key={p.name} className={GATHERING.has(p.name) ? 'gather' : 'craft'}>
@@ -325,6 +344,13 @@ export function Roster() {
       ) : (
         <Empty title="No party yet" hint="Add each member by first name and surname." />
       )}
+
+      {list.length ? (
+        <div className="party-history">
+          <PartyRecords list={list} />
+          <SharedQuests list={list} />
+        </div>
+      ) : null}
 
       {logs.length ? (
         <div className="party-history">

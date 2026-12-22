@@ -334,12 +334,23 @@ impl BnetClient {
             ("pvp", "/pvp-summary"),
             ("achievements", "/achievements"),
             ("stats", "/achievements/statistics"),
+            ("pets", "/hunter-pets"),
+            ("active", "/quests"),
         ] {
             let r = self.get(http, &url(sub), None).await?;
             if r.status == 200
                 && let Ok(v) = serde_json::from_slice::<Value>(&r.body)
             {
                 raw.insert(key.into(), v);
+            }
+        }
+        // the guild's own record (member count); the roster is never read: it lists other players
+        if let Some(g) = out["profile"]["guild"]["slug"].as_str().map(crate::wowhead::urlencode) {
+            let r = self.get(http, &format!("{}/data/wow/guild/{g}?namespace={ns}&locale=en_GB", self.base), None).await?;
+            if r.status == 200
+                && let Ok(v) = serde_json::from_slice::<Value>(&r.body)
+            {
+                raw.insert("guild".into(), v);
             }
         }
         out["extra"] = extra_of(&Value::Object(raw));
@@ -355,7 +366,8 @@ impl BnetClient {
 
 /// The history extras in compact form; a key is absent when its endpoint was not served (or empty for titles-like gaps):
 /// `rep` = [[faction, tier, tier name]], `quests` / `mounts` = [[id, name]], `hk`, `ach` = [[id, name, completed ms]],
-/// `dungeon` = see [`dungeon_of`].
+/// `dungeon` = see [`dungeon_of`], `pets` = [[name, level, creature, active]], `active` = quests in progress [[id, name]],
+/// `guild` = {name, members}, `records` = see [`RECORDS`].
 pub fn extra_of(raw: &Value) -> Value {
     let mut o = serde_json::Map::new();
     let pair = |x: &Value| json!([x["id"], x["name"]]);
@@ -382,6 +394,53 @@ pub fn extra_of(raw: &Value) -> Value {
     }
     if let Some(cats) = raw["stats"]["categories"].as_array() {
         o.insert("dungeon".into(), dungeon_of(cats));
+        o.insert("records".into(), records_of(cats));
+    }
+    if let Some(a) = raw["pets"]["hunter_pets"].as_array() {
+        o.insert(
+            "pets".into(),
+            a.iter().map(|p| json!([p["name"], p["level"], p["creature"]["name"], p["is_active"].as_bool().unwrap_or(false)])).collect(),
+        );
+    }
+    if let Some(a) = raw["active"]["in_progress"].as_array() {
+        o.insert("active".into(), a.iter().map(pair).collect());
+    }
+    if raw["guild"]["name"].is_string() {
+        o.insert("guild".into(), json!({"name": raw["guild"]["name"], "members": raw["guild"]["member_count"]}));
+    }
+    Value::Object(o)
+}
+
+/// The party-records statistics: (key, exact statistic name).
+pub const RECORDS: [(&str, &str); 17] = [
+    ("kills", "Total kills"),
+    ("critters", "Critters killed"),
+    ("kb", "Total Killing Blows"),
+    ("deaths", "Total deaths"),
+    ("fall", "Deaths from falling"),
+    ("pvpDeaths", "Total deaths from other players"),
+    ("flights", "Flight paths taken"),
+    ("hearths", "Number of times hearthed"),
+    ("hpots", "Health potions consumed"),
+    ("mpots", "Mana potions consumed"),
+    ("elixirs", "Elixirs consumed"),
+    ("food", "Food eaten"),
+    ("drinks", "Beverages consumed"),
+    ("bandages", "Bandages used"),
+    ("fish", "Fish caught"),
+    ("abandoned", "Quests abandoned"),
+    ("camped", "Times camped"),
+];
+
+/// {key: quantity} for the [`RECORDS`] statistics the character has (absent ones are left out).
+fn records_of(cats: &[Value]) -> Value {
+    let mut all = Vec::new();
+    stats_flat(cats, &mut all);
+    let mut o = serde_json::Map::new();
+    for (k, n) in RECORDS {
+        if let Some(q) = all.iter().find(|s| s.0.eq_ignore_ascii_case(n)).map(|s| s.1) {
+            o.insert(k.into(), q.into());
+        }
     }
     Value::Object(o)
 }
@@ -484,6 +543,20 @@ mod tests {
                 ["Edwin VanCleef", "Deadmines", 2], ["High Inquisitor Whitemane", "Scarlet Monastery", 1]]})
         );
         assert_eq!(boss_stat("Bandages used"), None);
+        assert_eq!(extra_of(&stats)["records"], json!({}));
+        let more = json!({
+            "stats": {"categories": [{"name": "Kills", "statistics": [{"name": "Total kills", "quantity": 10640.0}],
+                "sub_categories": [{"name": "Travel", "statistics": [{"name": "Flight paths taken", "quantity": 209.0}]}]}]},
+            "pets": {"hunter_pets": [{"name": "Yogi", "level": 45, "creature": {"name": "Ironfur Bear", "id": 1}, "is_active": true},
+                {"name": "Sly", "level": 41, "creature": {"name": "Moonstalker", "id": 2}}]},
+            "active": {"in_progress": [{"name": "Saltwater Savages", "id": 95118, "key": {"href": "x"}}]},
+            "guild": {"name": "G", "id": 1, "member_count": 134, "roster": {"href": "x"}},
+        });
+        let x = extra_of(&more);
+        assert_eq!(x["records"], json!({"kills": 10640, "flights": 209}));
+        assert_eq!(x["pets"], json!([["Yogi", 45, "Ironfur Bear", true], ["Sly", 41, "Moonstalker", false]]));
+        assert_eq!(x["active"], json!([[95118, "Saltwater Savages"]]));
+        assert_eq!(x["guild"], json!({"name": "G", "members": 134}));
     }
 
     #[test]

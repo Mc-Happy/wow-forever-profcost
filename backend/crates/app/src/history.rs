@@ -25,6 +25,9 @@ pub const RETURN_DAYS: f64 = 3.0;
 pub const HK_STEP: i64 = 100;
 /// Quest names kept on one quests event (the count is always exact).
 pub const QUEST_NAMES: usize = 8;
+/// Party-record milestones: (statistic key of `extra.records`, step); an event fires when a multiple of the step is crossed.
+pub const RECORD_STEPS: [(&str, i64); 7] =
+    [("kills", 1000), ("kb", 1000), ("deaths", 50), ("flights", 50), ("hearths", 50), ("fish", 100), ("critters", 100)];
 
 /// A worn item, reduced to what the frontend needs to rebuild the gear (Blizzard field names, so `parseCharacter` reads it).
 pub type GearLite = Value;
@@ -136,6 +139,22 @@ pub enum Event {
     DungeonDeaths {
         n: i64,
     },
+    /// a hunter pet not seen before
+    Pet {
+        name: String,
+        creature: String,
+        level: i64,
+    },
+    /// a party-record statistic crossed a multiple of its `RECORD_STEPS` step (`to` = that multiple)
+    Record {
+        stat: String,
+        to: i64,
+    },
+    /// joined (`joined`) or left the guild `name`
+    Guild {
+        name: String,
+        joined: bool,
+    },
 }
 
 /// The dungeon statistics of a character (`extra.dungeon` of the bundle).
@@ -187,6 +206,15 @@ pub struct Known {
     /// last dungeon statistics (boss kills merged: a boss missing from one answer keeps its count)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dungeon: Option<DungeonStats>,
+    /// hunter pets seen, as "name|creature"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pets: Option<Vec<String>>,
+    /// highest party-record statistics seen
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<BTreeMap<String, i64>>,
+    /// current guild name ("" = none)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guild: Option<String>,
 }
 
 /// The fast-moving part of a bundle (`profile` + the `extra` block of `Bnet::character`).
@@ -200,6 +228,11 @@ pub struct Extra {
     pub mounts: Option<Vec<(i64, String)>>,
     pub rep: Option<BTreeMap<String, (i64, String)>>,
     pub dungeon: Option<DungeonStats>,
+    /// (name, creature, level)
+    pub pets: Option<Vec<(String, String, i64)>>,
+    pub records: Option<BTreeMap<String, i64>>,
+    /// the profile's guild name ("" = none); `None` when the bundle has no profile
+    pub guild: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -328,6 +361,13 @@ pub fn extra(bundle: &Value) -> Extra {
             bosses.sort();
             DungeonStats { entered: d["entered"].as_i64(), raids: d["raids"].as_i64().unwrap_or(0), deaths: d["deaths"].as_i64(), bosses }
         }),
+        pets: x["pets"].as_array().map(|a| {
+            a.iter()
+                .filter_map(|p| Some((p[0].as_str()?.to_string(), p[2].as_str().unwrap_or("?").to_string(), p[1].as_i64().unwrap_or(0))))
+                .collect()
+        }),
+        records: x["records"].as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_i64()?))).collect()),
+        guild: bundle["profile"].is_object().then(|| bundle["profile"]["guild"]["name"].as_str().unwrap_or("").to_string()),
     }
 }
 
@@ -512,6 +552,50 @@ pub fn pulse(log: &mut Log, x: &Extra, t: f64, lvl: i64) -> Vec<Event> {
             }
         };
         log.known.dungeon = Some(merged);
+    }
+    if let Some(pets) = &x.pets {
+        let keys: Vec<String> = pets.iter().map(|p| format!("{}|{}", p.0, p.1)).collect();
+        match &mut log.known.pets {
+            None => log.known.pets = Some(keys),
+            Some(seen) => {
+                for (p, k) in pets.iter().zip(keys) {
+                    if !seen.contains(&k) {
+                        ev.push(Event::Pet { name: p.0.clone(), creature: p.1.clone(), level: p.2 });
+                        seen.push(k);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(r) = &x.records {
+        let mut merged = log.known.records.clone().unwrap_or_default();
+        if let Some(old) = &log.known.records {
+            for (stat, step) in RECORD_STEPS {
+                if let (Some(a), Some(b)) = (old.get(stat), r.get(stat))
+                    && b / step > a / step
+                {
+                    ev.push(Event::Record { stat: stat.to_string(), to: b / step * step });
+                }
+            }
+        }
+        for (k, v) in r {
+            let e = merged.entry(k.clone()).or_insert(*v);
+            *e = (*e).max(*v);
+        }
+        log.known.records = Some(merged);
+    }
+    if let Some(g) = &x.guild {
+        if let Some(old) = &log.known.guild
+            && old != g
+        {
+            if !old.is_empty() {
+                ev.push(Event::Guild { name: old.clone(), joined: false });
+            }
+            if !g.is_empty() {
+                ev.push(Event::Guild { name: g.clone(), joined: true });
+            }
+        }
+        log.known.guild = Some(g.clone());
     }
     let hk_before = log.pulse.iter().rev().find_map(|p| p.hk);
     if let (Some(a), Some(b)) = (hk_before, x.hk)
@@ -829,6 +913,38 @@ mod tests {
         assert!(pulse(&mut log, &extra(&plain), 1.0, 30).is_empty());
         let b = extra_bundle(1, 86400, 500, &[1], &[1], &[1], &[("Ironforge", 4, "Friendly")]);
         assert!(pulse(&mut log, &extra(&b), 2.0, 30).is_empty());
+    }
+
+    #[test]
+    fn pets_records_and_guild() {
+        let b = |pets: Value, kills: i64, fish: i64, guild: Option<&str>| {
+            let mut p = json!({"level": 30});
+            if let Some(g) = guild {
+                p["guild"] = json!({"name": g});
+            }
+            json!({"profile": p, "extra": {"pets": pets, "records": {"kills": kills, "fish": fish}}})
+        };
+        let mut log = Log::default();
+        // baseline: nothing fires
+        let first = b(json!([["Yogi", 45, "Ironfur Bear", true]]), 9990, 99, None);
+        assert!(pulse(&mut log, &extra(&first), 1.0, 30).is_empty());
+        // a new pet, kills cross 10,000 (several steps at once -> only the highest), fish cross 100 and 200; joined a guild
+        let next = b(json!([["Yogi", 46, "Ironfur Bear", true], ["Sly", 41, "Moonstalker", false]]), 12500, 230, Some("G"));
+        assert_eq!(
+            pulse(&mut log, &extra(&next), 2.0, 30),
+            vec![
+                Event::Pet { name: "Sly".into(), creature: "Moonstalker".into(), level: 41 },
+                Event::Record { stat: "kills".into(), to: 12000 },
+                Event::Record { stat: "fish".into(), to: 200 },
+                Event::Guild { name: "G".into(), joined: true },
+            ]
+        );
+        // a short answer (lower numbers, pet missing) fires nothing and keeps the maximum; leaving the guild fires
+        let short = b(json!([]), 100, 0, None);
+        assert_eq!(pulse(&mut log, &extra(&short), 3.0, 30), vec![Event::Guild { name: "G".into(), joined: false }]);
+        assert_eq!(log.known.records.as_ref().unwrap()["kills"], 12500);
+        let back = b(json!([["Sly", 41, "Moonstalker", false]]), 12600, 230, None);
+        assert!(pulse(&mut log, &extra(&back), 4.0, 30).is_empty());
     }
 
     #[test]

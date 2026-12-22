@@ -364,6 +364,13 @@ export interface CharacterJson {
   /** history extras (backend `extra_of`); only the dungeon statistics are read here */
   extra?: {
     dungeon?: { entered?: number | null; raids?: number; deaths?: number | null; bosses?: [string, string, number][] }
+    /** hunter pets: [name, level, creature, active] */
+    pets?: [string, number, string, boolean][]
+    /** quests in progress: [id, name] */
+    active?: [number, string][]
+    guild?: { name: string; members?: number | null }
+    /** party-record statistics (see RECORDS in bnet.rs) */
+    records?: Record<string, number>
   }
 }
 

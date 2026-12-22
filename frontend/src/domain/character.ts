@@ -60,6 +60,14 @@ export interface Character {
   fetchedAt: number
   /** boss kills from Blizzard's statistics: [boss, dungeon, kills] (absent in older bundles) */
   bosses?: [string, string, number][]
+  /** hunter pets (absent in older bundles / non-hunters) */
+  pets?: { name: string; level: number; creature: string; active: boolean }[]
+  /** quests in progress: [id, name] */
+  activeQuests?: [number, string][]
+  /** guild member count, when Blizzard served the guild */
+  guildSize?: number
+  /** party-record statistics, e.g. { kills: 10640, flights: 209 } */
+  records?: Record<string, number>
 }
 
 const RANGED_INV = new Set(['RANGED', 'RANGEDRIGHT', 'THROWN'])
@@ -151,6 +159,12 @@ export function parseCharacter(j: CharacterJson): Character {
     renderUrl: media(j, 'main-raw') ?? media(j, 'main'),
     fetchedAt: j.fetchedAt,
     ...(j.extra?.dungeon?.bosses ? { bosses: j.extra.dungeon.bosses } : {}),
+    ...(j.extra?.pets
+      ? { pets: j.extra.pets.map(([name, level, creature, active]) => ({ name, level, creature, active })) }
+      : {}),
+    ...(j.extra?.active ? { activeQuests: j.extra.active } : {}),
+    ...(j.extra?.guild?.members != null ? { guildSize: j.extra.guild.members } : {}),
+    ...(j.extra?.records ? { records: j.extra.records } : {}),
   }
 }
 

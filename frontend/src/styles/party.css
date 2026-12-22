@@ -794,3 +794,34 @@ button.dg-chip:hover {
 .spark-tip.left {
   transform: translateX(-90%);
 }
+
+/* roster extras: guild, hunter pets, shared quests, party records */
+.mc-guild,
+.mc-pets {
+  margin: 6px 0 0;
+}
+.sq-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.sq-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.sq-list li:first-child {
+  border-top: 0;
+}
+.sq-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.party-records td.skill {
+  white-space: nowrap;
+}

@@ -2,7 +2,16 @@
 import { describe, expect, it } from 'vitest'
 import type { Character, Gear } from './character'
 import { parseDisplay } from './enchantEffect'
-import { composition, enchantAudit, memberWeights, partyCrafters, partyProfessions, roleOf } from './party'
+import {
+  composition,
+  enchantAudit,
+  memberWeights,
+  partyCrafters,
+  partyProfessions,
+  partyRecords,
+  roleOf,
+  sharedQuests,
+} from './party'
 
 const gear = (slot: string, enchant: string | null, over: Partial<Gear> = {}): Gear => ({
   slot,
@@ -107,5 +116,47 @@ describe('enchant audit', () => {
   it('saved weights override the preset', () => {
     const a = enchantAudit(mage, memberWeights(mage, { weights: { agi: 0.5 } }))
     expect(a.lines.map((l) => l.kind)).toEqual(['empty'])
+  })
+})
+
+describe('sharedQuests', () => {
+  it('keeps quests two or more members hold, most shared first', () => {
+    const q = sharedQuests([
+      {
+        slug: 'a',
+        activeQuests: [
+          [1, 'Saltwater Savages'],
+          [2, 'Alone'],
+          [3, 'Bandits'],
+        ],
+      },
+      {
+        slug: 'b',
+        activeQuests: [
+          [1, 'Saltwater Savages'],
+          [3, 'Bandits'],
+        ],
+      },
+      { slug: 'c', activeQuests: [[1, 'Saltwater Savages']] },
+      { slug: 'd' },
+    ])
+    expect(q).toEqual([
+      { id: 1, name: 'Saltwater Savages', slugs: ['a', 'b', 'c'] },
+      { id: 3, name: 'Bandits', slugs: ['a', 'b'] },
+    ])
+  })
+})
+
+describe('partyRecords', () => {
+  it('sums grouped stats, crowns a single leader and drops empty rows', () => {
+    const rows = partyRecords([
+      { slug: 'a', records: { kills: 10, hpots: 3, mpots: 4, fish: 5 } },
+      { slug: 'b', records: { kills: 20, hpots: 1, fish: 5 } },
+      { slug: 'c' },
+    ])
+    expect(rows.find((r) => r.label === 'Kills')).toMatchObject({ values: [10, 20, null], leader: 'b' })
+    expect(rows.find((r) => r.label === 'Potions')).toMatchObject({ values: [7, 1, null], leader: 'a' })
+    expect(rows.find((r) => r.label === 'Fish caught')?.leader).toBeNull()
+    expect(rows.some((r) => r.label === 'Deaths')).toBe(false)
   })
 })

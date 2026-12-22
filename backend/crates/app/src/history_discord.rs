@@ -50,7 +50,38 @@ pub fn line(e: &Event) -> Option<String> {
         Event::Dungeons { n } => format!("ran {n} dungeon{}", if *n == 1 { "" } else { "s" }),
         Event::Raids { n } => format!("ran {n} raid{}", if *n == 1 { "" } else { "s" }),
         Event::DungeonDeaths { .. } => return None,
+        Event::Pet { name, creature, .. } => format!("tamed **{name}** ({creature}) 🐾"),
+        Event::Record { stat, to } => format!("passed **{}** {}", thousands(*to), record_label(stat)),
+        Event::Guild { name, joined: true } => format!("joined <**{name}**>"),
+        Event::Guild { name, .. } => format!("left <{name}>"),
     })
+}
+
+/// What a party-record statistic counts (see `RECORD_STEPS`).
+fn record_label(stat: &str) -> &str {
+    match stat {
+        "kills" => "kills",
+        "kb" => "killing blows",
+        "deaths" => "deaths 💀",
+        "flights" => "flights taken",
+        "hearths" => "hearthstone uses",
+        "fish" => "fish caught 🎣",
+        "critters" => "critters killed",
+        other => other,
+    }
+}
+
+/// 12000 -> "12,000"
+fn thousands(n: i64) -> String {
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// The messages for a batch of (character name, events), each under Discord's length limit.
@@ -200,6 +231,18 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(&h.await.unwrap()).unwrap();
         assert_eq!(body["content"], "**Garrick Rook**\n• reached level **10**\n");
         assert_eq!(body["allowed_mentions"]["parse"], json!([]));
+    }
+
+    #[test]
+    fn pet_record_guild_lines() {
+        assert_eq!(line(&Event::Record { stat: "kills".into(), to: 12000 }).unwrap(), "passed **12,000** kills");
+        assert_eq!(
+            line(&Event::Pet { name: "Yogi".into(), creature: "Ironfur Bear".into(), level: 45 }).unwrap(),
+            "tamed **Yogi** (Ironfur Bear) 🐾"
+        );
+        assert_eq!(line(&Event::Guild { name: "G".into(), joined: false }).unwrap(), "left <G>");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1_000_000), "1,000,000");
     }
 
     #[test]

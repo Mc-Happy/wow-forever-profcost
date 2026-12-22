@@ -230,7 +230,38 @@ function EventText({ it, c, log, race }: { it: FeedItem; c: Character; log: Hist
       )
     case 'dungeon_deaths':
       return <>died {ev.n}× in dungeons</>
+    case 'pet':
+      return (
+        <>
+          tamed <b>{ev.name}</b> <span className="muted">({ev.creature})</span>
+        </>
+      )
+    case 'record':
+      return (
+        <>
+          passed <b>{ev.to.toLocaleString('en-GB')}</b> {RECORD_LABEL[ev.stat] ?? ev.stat}
+        </>
+      )
+    case 'guild':
+      return ev.joined ? (
+        <>
+          joined <b>&lt;{ev.name}&gt;</b>
+        </>
+      ) : (
+        <>left &lt;{ev.name}&gt;</>
+      )
   }
+}
+
+/** What a record milestone counts (RECORD_STEPS in history.rs). */
+const RECORD_LABEL: Record<string, string> = {
+  kills: 'kills',
+  kb: 'killing blows',
+  deaths: 'deaths',
+  flights: 'flights taken',
+  hearths: 'hearthstone uses',
+  fish: 'fish caught',
+  critters: 'critters killed',
 }
 
 const ICON: Record<HistEvent['k'], string> = {
@@ -252,6 +283,9 @@ const ICON: Record<HistEvent['k'], string> = {
   dungeons: '⛫',
   raids: '⛫',
   dungeon_deaths: '✝',
+  pet: '🐾',
+  record: '★',
+  guild: '⚑',
 }
 
 const GROUPS = [

@@ -22,6 +22,9 @@ export type HistEvent =
   | { k: 'dungeons'; n: number }
   | { k: 'raids'; n: number }
   | { k: 'dungeon_deaths'; n: number }
+  | { k: 'pet'; name: string; creature: string; level: number }
+  | { k: 'record'; stat: string; to: number }
+  | { k: 'guild'; name: string; joined: boolean }
 
 /** One reading of the fast-moving counters (added only when one of them moved). */
 export interface Pulse {
@@ -57,6 +60,9 @@ export const KIND_GROUP: Record<HistEvent['k'], 'progress' | 'gear' | 'prof' | '
   dungeons: 'dungeon',
   raids: 'dungeon',
   dungeon_deaths: 'dungeon',
+  pet: 'world',
+  record: 'progress',
+  guild: 'social',
 }
 
 export interface HistEntry {
