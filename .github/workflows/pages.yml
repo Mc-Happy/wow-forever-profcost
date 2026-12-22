@@ -8,6 +8,11 @@ on:
     - cron: "24 * * * *"      # hourly all day, off the top of the hour (Blizzard publishes ~hourly); keeps snapshot gaps < 2.5h (MAX_GAP_H) for sell-through
     - cron: "50 11-22 * * *"  # extra run 12:53-23:53 CET (cron is UTC; an hour later under CEST): fresher data in the busy hours
   workflow_dispatch:
+    inputs:
+      reset_activity:
+        description: "Clear the party activity history (charlog_state.json) before this build"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ["index.html", "backend/**", "frontend/**", ".github/workflows/pages.yml"]
@@ -66,6 +71,10 @@ jobs:
             cache
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-
+
+      - name: Reset party activity history
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.reset_activity }}
+        run: rm -f charlog_state.json && echo "party activity history cleared"
 
       # Character names are a secret (never in the repo); mask each one and its slug so no log line can show it.
       - name: Mask character names
