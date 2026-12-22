@@ -300,3 +300,30 @@ export function giverPickups(rows: PartyQuestRow[], zones: Map<number, string>, 
 /** The level colours are judged against: the chosen member's, else the lowest in the party (the practical limit). */
 export const perspectiveLevel = (members: QuestMember[], slug: string): number =>
   members.find((m) => m.slug === slug)?.level ?? Math.min(...members.map((m) => m.level), 99)
+
+export interface Behind {
+  /** quests another member has that this member could still take: pick up now, then locked, then level too low */
+  rows: PartyQuestRow[]
+  pickUp: number
+  locked: number
+  low: number
+}
+
+const BEHIND_ORDER: Partial<Record<QuestState, number>> = { available: 0, locked: 1, low: 2 }
+
+/** What member `i` is behind on compared to the rest of the party (quests in progress for someone else). */
+export function behindOn(rows: PartyQuestRow[], i: number): Behind {
+  const mine = rows.filter((r) => r.holders >= 1 && canJoin(r.status[i]))
+  const n = (s: QuestState) => mine.filter((r) => r.status[i].state === s).length
+  return {
+    rows: [...mine].sort(
+      (a, b) =>
+        (BEHIND_ORDER[a.status[i].state] ?? 9) - (BEHIND_ORDER[b.status[i].state] ?? 9) ||
+        b.holders - a.holders ||
+        (a.info?.ql ?? 99) - (b.info?.ql ?? 99),
+    ),
+    pickUp: n('available'),
+    locked: n('locked'),
+    low: n('low'),
+  }
+}

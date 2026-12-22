@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QuestInfo } from '../api/types'
 import {
+  behindOn,
   catchUp,
   difficulty,
   mergeQuestInfo,
@@ -122,6 +123,12 @@ describe('co-op helpers', () => {
     expect(p[0].givers[0].quests.map((q) => [q.row.id, q.who])).toEqual([[5, [0, 2]]])
     expect(giverPickups(rows, info.zones, 2)[0].givers[0].quests[0].who).toEqual([2])
     expect(giverPickups(rows, info.zones, 1)).toEqual([])
+  })
+  it('lists what a member is behind on, pick-ups first', () => {
+    // b has quest 2 (shared), is locked on 3 (a has it); c is level 12 and has 2
+    const bb = behindOn(rows, 1)
+    expect([bb.rows.map((r) => r.id), bb.pickUp, bb.locked, bb.low]).toEqual([[3], 0, 1, 0])
+    expect(behindOn(rows, 0).rows).toEqual([])
   })
   it('colours required levels and picks the perspective level', () => {
     expect([reqTone(38, 40), reqTone(38, 36), reqTone(undefined, 1)]).toEqual(['req-ok', 'req-no', 'req-ok'])

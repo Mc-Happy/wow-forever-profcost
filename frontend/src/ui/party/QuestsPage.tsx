@@ -3,6 +3,7 @@
 // quest log (Blizzard) and QuestieDB's quest details.
 import { useMemo, useState } from 'react'
 import {
+  behindOn,
   canJoin,
   perspectiveLevel,
   questSummary,
@@ -10,6 +11,7 @@ import {
   type PartyQuestRow,
   type ZoneGroup,
 } from '../../domain/quests'
+import { useCharacter } from '../../state/character'
 import { Empty } from '../blocks'
 import { GridLegend, QuestGrid } from './QuestGrid'
 import { QuestPanel } from './QuestPanel'
@@ -163,6 +165,7 @@ export function QuestsPage() {
   const [place, setPlace] = useState('')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<number>()
+  const me = useCharacter((st) => st.char?.slug)
   useSiteHeadHeight(pane === 'log')
   const n = list.length
   const idx = list.findIndex((c) => c.slug === who)
@@ -184,7 +187,9 @@ export function QuestsPage() {
   const plan = zonePlan(rows, zones, n)
   const best = plan.find((z) => z.zone && z.together)
   const q = query.trim().toLowerCase()
-  const filtered = rows.filter(
+  // "behind" view: one member, quests others have that they could still take (pick-ups first)
+  const behind = show === 'join' && idx >= 0 ? behindOn(rows, idx) : null
+  const filtered = (behind ? behind.rows : rows).filter(
     (r) =>
       matches(r, show, n, idx) &&
       (!q || r.name.toLowerCase().includes(q) || (zones.get(r.info?.z ?? 0) ?? '').toLowerCase().includes(q)),
@@ -216,6 +221,10 @@ export function QuestsPage() {
     setQuery('')
     setPlace(opts.place ?? '')
     if (opts.id !== undefined) setSelected(opts.id)
+  }
+  const showBehind = (slug: string) => {
+    setWho(slug)
+    openLog({ show: 'join' })
   }
   const card = (key: Show, title: string, value: number, sub: string) => (
     <button type="button" className="card pq-card" onClick={() => openLog({ show: key })}>
@@ -262,6 +271,30 @@ export function QuestsPage() {
               ))}
             </select>
           </label>
+          {n > 1 ? (
+            <div className="pq-behind" role="group" aria-label="What is each member behind on">
+              <span className="small muted">Behind on:</span>
+              {[...list]
+                .sort((a, b) => (a.slug === me ? -1 : b.slug === me ? 1 : 0))
+                .map((c) => {
+                  const b = behindOn(rows, list.indexOf(c))
+                  const on = behind && c.slug === who
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      className={`secondary pq-behind-btn${c.slug === me ? ' me' : ''}${on ? ' on' : ''}`}
+                      onClick={() => showBehind(c.slug)}
+                      data-tip-text={`Quests the others have that ${c.name} doesn't: ${b.pickUp} to pick up now, ${b.locked} locked behind earlier quests, ${b.low} level too low`}
+                    >
+                      <MemberAvatar c={c} size={20} />
+                      {c.slug === me ? 'Me' : c.name.split(' ')[0]}
+                      <b>{b.rows.length}</b>
+                    </button>
+                  )
+                })}
+            </div>
+          ) : null}
         </div>
       </section>
 
@@ -362,7 +395,7 @@ export function QuestsPage() {
                 <select value={show} onChange={(e) => setShow(e.target.value as Show)}>
                   {SHOWS.map(([k, l]) => (
                     <option key={k} value={k}>
-                      {l}
+                      {k === 'join' && idx >= 0 ? `${list[idx].name.split(' ')[0]} is behind on` : l}
                     </option>
                   ))}
                 </select>
@@ -376,6 +409,21 @@ export function QuestsPage() {
                 onChange={(e) => setQuery(e.target.value)}
               />
             </div>
+            {behind ? (
+              <div className="pq-behind-bar">
+                <MemberAvatar c={list[idx]} size={24} />
+                <span>
+                  <b>{list[idx].name}</b> is behind on <b>{behind.rows.length}</b> quest
+                  {behind.rows.length === 1 ? '' : 's'} the others have: <b className="pq-go">{behind.pickUp}</b> to
+                  pick up now · <b>{behind.locked}</b> locked behind earlier quests · <b>{behind.low}</b> level too low
+                </span>
+                {behind.pickUp ? (
+                  <button type="button" className="secondary" onClick={() => setPane('pickups')}>
+                    Pick-up run →
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {shown.length ? (
               <QuestGrid
                 rows={shown}

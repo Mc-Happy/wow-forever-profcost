@@ -1552,3 +1552,53 @@ i.pq-cell {
     max-height: none;
   }
 }
+
+/* "behind on" one-click strip and summary bar */
+.pq-behind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.pq-behind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  font-size: 13px;
+}
+.pq-behind-btn b {
+  min-width: 1.6em;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 216, 77, 0.18);
+  color: #ffd84d;
+  font-variant-numeric: tabular-nums;
+}
+.pq-behind-btn.me {
+  border-color: var(--sand);
+}
+.pq-behind-btn.on {
+  background: color-mix(in srgb, var(--sand) 22%, transparent);
+  color: #fff;
+}
+.pq-behind-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 216, 77, 0.35);
+  border-radius: 8px;
+  background: rgba(255, 216, 77, 0.06);
+}
+.pq-behind-bar button {
+  margin-left: auto;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+.pq-behind-bar > span {
+  flex: 1 1 260px;
+}
