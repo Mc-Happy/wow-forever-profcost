@@ -203,14 +203,9 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
   )
 }
 
+/** Tooltip date: the day only (the chart itself still steps at each snapshot). */
 const when = (t: number) =>
-  new Date(t * 1000).toLocaleString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  new Date(t * 1000).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 const shortDay = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
 /** Gap to the party's best ("−7"), with who leads; nothing for the leader. */
@@ -308,7 +303,7 @@ function Spark({
             <div className={`spark-tip${hover.f > 0.6 ? ' left' : ''}`} style={{ left: `${hover.f * 100}%` }}>
               <b>{fmt(hover.v)}</b> <span className="muted">{label.toLowerCase()}</span>
               <div className="muted">{when(hover.t)}</div>
-              {Math.abs(hover.at - hover.t) > 3600 ? <div className="muted">since {when(hover.at)}</div> : null}
+              {when(hover.at) !== when(hover.t) ? <div className="muted">since {when(hover.at)}</div> : null}
             </div>
           ) : null}
           <div className="spark-axis muted">
