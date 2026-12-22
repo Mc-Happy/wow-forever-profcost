@@ -1,7 +1,7 @@
 // Party dungeon picker: GearQuest upgrades of every member grouped by where they drop (dungeon → boss), so the party
 // can see which dungeon is worth running and who each drop is for. Inputs are GearQuest's per-slot upgrade lists
 // (gearquest.ts `slotUpgrades`); the dungeon list and its level band come from the addon's item facts.
-import type { GqData, GqFact, Upgrade } from './gearquest'
+import type { GqData, GqFact, GqItemStats, Upgrade } from './gearquest'
 
 export interface DungeonInfo {
   name: string
@@ -81,6 +81,10 @@ export interface Drop {
   soon: boolean
   /** gear score points it adds (0–100 scale); 0 when unknown */
   gs: number
+  /** the worn item it would replace (rings / trinkets: the weaker one); null = empty slot */
+  replaces: string | null
+  /** the addon's stats of the item (armor type, stats, weapon DPS) */
+  stats?: GqItemStats
 }
 
 /** One member's upgrades that come from a dungeon (drops within `reach` levels above theirs count as "soon"). */
@@ -88,13 +92,17 @@ export function memberDrops(
   slug: string,
   level: number,
   d: GqData,
-  slots: { rows: Upgrade[] }[],
+  slots: { rows: Upgrade[]; worn?: { gear: { name: string }; score: { score: number } }[] }[],
   cat: Map<string, DungeonInfo>,
   reach: number,
 ): Drop[] {
   const names = [...cat.keys()]
   const best = new Map<number, Drop>()
-  for (const s of slots)
+  for (const s of slots) {
+    const weakest = [...(s.worn ?? [])].sort((a, b) => a.score.score - b.score.score)[0]
+    // a pair slot (rings / trinkets) with one piece missing fills the empty one
+    const pair = s.rows[0] && (s.rows[0].pick.slot === 'Finger' || s.rows[0].pick.slot === 'Trinket')
+    const replaces = !weakest || (pair && (s.worn?.length ?? 0) < 2) ? null : weakest.gear.name
     for (const up of s.rows) {
       if (up.delta <= 0) continue
       const f = up.fact
@@ -112,10 +120,21 @@ export function memberDrops(
         quest = true
       }
       if (!dungeon) continue
-      const drop: Drop = { slug, up, dungeon, boss, quest, soon: req > level, gs: up.gs?.gain ?? 0 }
+      const drop: Drop = {
+        slug,
+        up,
+        dungeon,
+        boss,
+        quest,
+        soon: req > level,
+        gs: up.gs?.gain ?? 0,
+        replaces,
+        stats: d.itemStats.get(up.pick.id),
+      }
       const prev = best.get(up.pick.id)
       if (!prev || drop.gs > prev.gs || (drop.gs === prev.gs && up.delta > prev.up.delta)) best.set(up.pick.id, drop)
     }
+  }
   return [...best.values()]
 }
 
@@ -186,4 +205,50 @@ export function lootCheck(drops: Drop[], query: string): Drop[] {
   const q = query.trim().toLowerCase()
   if (q.length < 3) return []
   return drops.filter((x) => (x.up.fact?.name ?? '').toLowerCase().includes(q)).sort((a, b) => b.gs - a.gs)
+}
+
+const STAT_LABEL: Record<string, string> = {
+  sta: 'Sta',
+  str: 'Str',
+  agi: 'Agi',
+  int: 'Int',
+  spi: 'Spi',
+  ap: 'AP',
+  rap: 'Ranged AP',
+  heal: 'Healing',
+  damageDone: 'Spell dmg',
+  sp: 'Spell power',
+  spSchool: 'Spell dmg',
+  spFire: 'Fire dmg',
+  spFrost: 'Frost dmg',
+  spShadow: 'Shadow dmg',
+  spNature: 'Nature dmg',
+  spArcane: 'Arcane dmg',
+  spHoly: 'Holy dmg',
+  crit: 'Crit %',
+  hit: 'Hit %',
+  defense: 'Defense',
+  dodge: 'Dodge %',
+  blockPct: 'Block %',
+  spellPen: 'Spell pen',
+  expertise: 'Expertise',
+  resFire: 'Fire res',
+  resFrost: 'Frost res',
+  resShadow: 'Shadow res',
+  resNature: 'Nature res',
+  resArcane: 'Arcane res',
+}
+/** Percent stats are small numbers worth more than their size: list them first. */
+const PCT = new Set(['crit', 'hit', 'dodge', 'blockPct'])
+
+/** An item's stats as short chips ("+12 Agi"), biggest first, at most `max`; weapons lead with their DPS. */
+export function statChips(s: GqItemStats | undefined, max = 4): string[] {
+  if (!s) return []
+  const out: string[] = []
+  if (s.dps) out.push(`${s.dps.toFixed(1)} DPS${s.spd ? ` (${s.spd.toFixed(1)})` : ''}`)
+  const rows = Object.entries(s.stats)
+    .filter(([k, v]) => STAT_LABEL[k] && v > 0)
+    .sort((a, b) => (PCT.has(b[0]) ? 1 : 0) - (PCT.has(a[0]) ? 1 : 0) || b[1] - a[1])
+  for (const [k, v] of rows) out.push(`+${Math.round(v * 10) / 10} ${STAT_LABEL[k]}`)
+  return out.slice(0, max)
 }

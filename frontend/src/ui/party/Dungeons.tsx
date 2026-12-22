@@ -10,13 +10,15 @@ import {
   QUEST_BUCKET,
   rankDungeons,
   type DungeonRank,
+  statChips,
   type Drop,
 } from '../../domain/dungeons'
 import { GQ_CURSEFORGE, GQ_PINNED, GQ_REPO, GQ_SLOT_LABEL, slotUpgrades, type GqData } from '../../domain/gearquest'
 import { useCharGq, useGq } from '../../state/gearquest'
 import { ls } from '../../state/storage'
 import { Empty, Insight } from '../blocks'
-import { classColor } from '../character/classes'
+import { classColor, LARGE_ICON } from '../character/classes'
+import { itemIcon, useIconVersion } from '../../services/whIcon'
 import { usePartyChars } from './shared'
 
 const REACH_KEY = 'profcost.dungeonReach'
@@ -53,17 +55,33 @@ function Reporter({
 
 const firstName = (c: Character | undefined) => c?.name ?? '?'
 
-function ItemA({ x }: { x: Drop }) {
+const HAND: Record<string, string> = { two: 'Two-hand', one: 'One-hand', main: 'Main hand', off: 'Off hand' }
+const SLOT: Record<string, string> = { ...GQ_SLOT_LABEL, Finger: 'Ring', Back: 'Cloak', Ranged: 'Ranged' }
+
+/** "Chest · Mail · ilvl 47 · req 44" */
+function subline(x: Drop): string {
   const f = x.up.fact
+  const slot = x.up.pick.hand
+    ? (HAND[x.up.pick.hand] ?? SLOT[x.up.pick.slot])
+    : (SLOT[x.up.pick.slot] ?? x.up.pick.slot)
+  return [slot, x.stats?.kind, f?.ilvl ? `ilvl ${f.ilvl}` : null, f?.reqLevel ? `req ${f.reqLevel}` : null]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function ItemIcon({ x }: { x: Drop }) {
+  useIconVersion()
+  const icon = itemIcon(x.up.pick.id)
   return (
     <a
-      className={`q${f?.quality ?? 1}`}
+      className={`dg-icon q${x.up.fact?.quality ?? 1}`}
       href={`${WH_URL}/item=${x.up.pick.id}`}
+      data-wh-iconize-link="false"
       target="_blank"
       rel="noreferrer"
-      data-tip-text={f?.instructions || undefined}
+      aria-label={x.up.fact?.name ?? `Item ${x.up.pick.id}`}
     >
-      {f?.name ?? `#${x.up.pick.id}`}
+      {icon ? <img src={LARGE_ICON(icon)} alt="" width={40} height={40} loading="lazy" /> : null}
     </a>
   )
 }
@@ -71,7 +89,8 @@ function ItemA({ x }: { x: Drop }) {
 function GainChip({ x, c, top }: { x: Drop; c: Character | undefined; top: boolean }) {
   const req = x.up.fact?.reqLevel ?? 0
   const tip = [
-    `${firstName(c)}: +${x.gs.toFixed(1)} gear score, +${x.up.delta.toFixed(1)} GearQuest points in ${GQ_SLOT_LABEL[x.up.pick.slot] ?? x.up.pick.slot}`,
+    `${firstName(c)}: +${x.gs.toFixed(1)} gear score (+${x.up.delta.toFixed(1)} GearQuest pts)`,
+    x.replaces ? `replaces ${x.replaces}` : 'fills an empty slot',
     x.soon ? `needs level ${req}` : '',
     x.up.life.levels > 1 ? `stays near the top for ${x.up.life.levels} levels` : '',
   ]
@@ -89,6 +108,79 @@ function GainChip({ x, c, top }: { x: Drop; c: Character | undefined; top: boole
   )
 }
 
+/** One item as a tile: icon, name, slot / type / levels, stats, effect, and who it upgrades (one chip per member). */
+function DropTile({
+  xs,
+  chars,
+  best,
+  where = false,
+}: {
+  xs: Drop[]
+  chars: Map<string, Character>
+  best: number
+  where?: boolean
+}) {
+  const x = xs[0]
+  const f = x.up.fact
+  const stats = statChips(x.stats)
+  const replaced = [...new Set(xs.map((d) => d.replaces).filter(Boolean))]
+  return (
+    <li className="dg-tile" data-q={f?.quality ?? 1}>
+      <ItemIcon x={x} />
+      <div className="dg-tile-main">
+        <a
+          className={`dg-tile-name q${f?.quality ?? 1}`}
+          href={`${WH_URL}/item=${x.up.pick.id}`}
+          data-wh-iconize-link="false"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {f?.name ?? `#${x.up.pick.id}`}
+        </a>
+        <div className="dg-tile-sub">{subline(x)}</div>
+        {where ? (
+          <div className="dg-tile-sub">
+            {x.dungeon} · {x.boss}
+          </div>
+        ) : null}
+      </div>
+      {stats.length ? (
+        <div className="dg-stats">
+          {stats.map((s) => (
+            <span key={s}>{s}</span>
+          ))}
+        </div>
+      ) : null}
+      {f?.proc ? (
+        <div className="dg-proc" data-tip-text={f.proc}>
+          {f.proc}
+        </div>
+      ) : null}
+      <div className="dg-tile-for">
+        {xs.map((d) => (
+          <GainChip key={d.slug} x={d} c={chars.get(d.slug)} top={d.gs === best && best > 0} />
+        ))}
+        {replaced.length === 1 ? <span className="dg-repl">replaces {replaced[0]}</span> : null}
+      </div>
+    </li>
+  )
+}
+
+/** Drops grouped by item (one tile per item, chips for every member it upgrades). */
+function Tiles({ drops, chars, where = false }: { drops: Drop[]; chars: Map<string, Character>; where?: boolean }) {
+  const items = new Map<number, Drop[]>()
+  for (const x of drops) items.set(x.up.pick.id, [...(items.get(x.up.pick.id) ?? []), x])
+  const best = Math.max(0, ...drops.map((x) => x.gs))
+  const list = [...items.values()].map((xs) => [...xs].sort((a, b) => b.gs - a.gs)).sort((a, b) => b[0].gs - a[0].gs)
+  return (
+    <ul className="dg-tiles">
+      {list.map((xs) => (
+        <DropTile key={xs[0].up.pick.id} xs={xs} chars={chars} best={best} where={where} />
+      ))}
+    </ul>
+  )
+}
+
 function DungeonCard({
   r,
   chars,
@@ -100,11 +192,13 @@ function DungeonCard({
   open: boolean
   toggle: () => void
 }) {
-  const best = Math.max(0, ...r.bosses.flatMap((b) => b.drops.map((x) => x.gs)))
   return (
     <article className={`dg-card fit-${r.fit}`}>
       <button type="button" className="dg-head" aria-expanded={open} onClick={toggle}>
         <span className="dg-name">
+          <span className="dg-caret" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>{' '}
           <b>{r.name}</b>
           {r.info ? (
             <span className="small muted">
@@ -147,31 +241,12 @@ function DungeonCard({
       </button>
       {open ? (
         <div className="dg-body">
-          {r.bosses.map((b) => {
-            // one row per item, with every member it upgrades
-            const items = new Map<number, Drop[]>()
-            for (const x of b.drops) items.set(x.up.pick.id, [...(items.get(x.up.pick.id) ?? []), x])
-            return (
-              <div key={b.boss} className="dg-boss">
-                <h4>{b.boss}</h4>
-                <ul>
-                  {[...items.values()].map((xs) => (
-                    <li key={xs[0].up.pick.id}>
-                      <span className="dg-item">
-                        <ItemA x={xs[0]} />{' '}
-                        <span className="small muted">{GQ_SLOT_LABEL[xs[0].up.pick.slot] ?? xs[0].up.pick.slot}</span>
-                      </span>
-                      <span className="dg-for">
-                        {xs.map((x) => (
-                          <GainChip key={x.slug} x={x} c={chars.get(x.slug)} top={x.gs === best && best > 0} />
-                        ))}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )
-          })}
+          {r.bosses.map((b) => (
+            <section key={b.boss} className="dg-boss">
+              <h4>{b.boss}</h4>
+              <Tiles drops={b.drops} chars={chars} />
+            </section>
+          ))}
         </div>
       ) : null}
     </article>
@@ -179,38 +254,9 @@ function DungeonCard({
 }
 
 function MemberFocus({ drops, c, chars }: { drops: Drop[]; c: Character; chars: Map<string, Character> }) {
-  const mine = drops.filter((x) => x.slug === c.slug).sort((a, b) => b.gs - a.gs)
+  const mine = drops.filter((x) => x.slug === c.slug)
   if (!mine.length) return <p className="muted">No dungeon upgrades for {c.name} at this reach.</p>
-  return (
-    <div className="table-wrap">
-      <table className="dg-focus">
-        <thead>
-          <tr>
-            <th>Item</th>
-            <th>Slot</th>
-            <th>Where</th>
-            <th className="num">Gear score</th>
-          </tr>
-        </thead>
-        <tbody>
-          {mine.map((x) => (
-            <tr key={x.up.pick.id}>
-              <td>
-                <ItemA x={x} />
-              </td>
-              <td className="muted">{GQ_SLOT_LABEL[x.up.pick.slot] ?? x.up.pick.slot}</td>
-              <td>
-                {x.dungeon} <span className="muted small">· {x.boss}</span>
-              </td>
-              <td className="num">
-                <GainChip x={x} c={chars.get(x.slug)} top={false} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
+  return <Tiles drops={mine} chars={chars} where />
 }
 
 export function Dungeons() {
@@ -317,14 +363,7 @@ export function Dungeons() {
         <section className="block dg-check">
           <h3>Loot check</h3>
           {checked.length ? (
-            <ul>
-              {checked.map((x) => (
-                <li key={`${x.slug}-${x.up.pick.id}`}>
-                  <ItemA x={x} /> <span className="small muted">({x.dungeon})</span>{' '}
-                  <GainChip x={x} c={chars.get(x.slug)} top={x === checked[0]} />
-                </li>
-              ))}
-            </ul>
+            <Tiles drops={checked} chars={chars} where />
           ) : (
             <p className="muted small">No party member gains from an item named like that (dungeon drops only).</p>
           )}

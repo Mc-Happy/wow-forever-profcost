@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { dungeonCatalogue, dungeonOfQuest, lootCheck, memberDrops, QUEST_BUCKET, rankDungeons } from './dungeons'
+import {
+  dungeonCatalogue,
+  dungeonOfQuest,
+  lootCheck,
+  memberDrops,
+  QUEST_BUCKET,
+  rankDungeons,
+  statChips,
+} from './dungeons'
 import { readInstanceRewards, type GqData, type GqFact, type Upgrade } from './gearquest'
 
 const fact = (o: Partial<GqFact>): GqFact => ({
@@ -22,7 +30,7 @@ const facts = new Map<number, GqFact>([
   [8, fact({ name: 'Raid Crown', zone: 'Molten Core', npc: 'Firelord', reqLevel: 60 })],
   [9, fact({ name: 'Crypt Robe', zone: 'Dark Crypt', sourceType: 'raid_trash', reqLevel: 31 })],
 ])
-const d = { facts, instanceRewards: new Set([6, 7]) } as unknown as GqData
+const d = { facts, instanceRewards: new Set([6, 7]), itemStats: new Map() } as unknown as GqData
 
 const up = (id: number, slot: string, delta: number, gain: number | null): Upgrade =>
   ({
@@ -91,6 +99,29 @@ describe('dungeons', () => {
       ['a', 2],
     ])
     expect(lootCheck(a, 'cr')).toEqual([])
+  })
+
+  it('notes what a drop replaces (empty pair slot = nothing)', () => {
+    const worn = (name: string, score: number) => ({ gear: { name }, score: { score } })
+    const slots = [
+      { rows: [up(1, 'Head', 5, 2)], worn: [worn('Old Cap', 3)] },
+      { rows: [up(2, 'Finger', 3, 1)], worn: [worn('Band', 2)] },
+    ]
+    const by = new Map(memberDrops('a', 31, d, slots, cat, 2).map((x) => [x.up.pick.id, x.replaces]))
+    expect([by.get(1), by.get(2)]).toEqual(['Old Cap', null])
+  })
+
+  it('stat chips: DPS first, percent stats before flat ones, capped', () => {
+    expect(
+      statChips({
+        stats: { agi: 12, sta: 8, crit: 1, armor: 300, int: 2 },
+        dps: 33.24,
+        spd: 1.7,
+        ilvl: 50,
+        kind: null,
+      }),
+    ).toEqual(['33.2 DPS (1.7)', '+1 Crit %', '+12 Agi', '+8 Sta'])
+    expect(statChips(undefined)).toEqual([])
   })
 
   it('reads the dungeon quest reward ids', () => {
