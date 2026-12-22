@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 
 const RELEASES: &str = "https://api.github.com/repos/Questie/QuestieDB/releases/latest";
-const CACHE_KEY: &str = "questie:forever:toc";
+const CACHE_KEY: &str = "questie:forever:toc:v2";
 /// Re-check for a new QuestieDB release after this long (a stale copy is still used when GitHub is unreachable).
 pub const TTL_QUESTIE: f64 = 24.0 * 3600.0;
 /// Prerequisite / follow-up quests followed from each active quest (chains are rarely longer).
@@ -57,6 +57,8 @@ pub enum QuestieError {
 /// The decoded metadata store: `"<Type>-<id>-<field>"` → base64 value (parts already joined).
 pub struct QuestieDb {
     meta: HashMap<String, String>,
+    /// area id → name, from the comments of QuestieDB's `areaIdToUiMapId.lua` (cached as `## Z-<id>: name` lines)
+    zones: HashMap<i64, String>,
     pub version: String,
 }
 
@@ -87,11 +89,15 @@ impl QuestieDb {
     pub fn parse(text: &str) -> QuestieDb {
         let mut raw: HashMap<&str, &str> = HashMap::new();
         let mut version = String::new();
+        let mut zones = HashMap::new();
         for line in text.lines() {
             let Some(rest) = line.strip_prefix("## ") else { continue };
             let Some((k, v)) = rest.split_once(": ") else { continue };
             if k == "Version" {
                 version = v.trim().to_string();
+            }
+            if let Some(id) = k.strip_prefix("Z-").and_then(|z| z.parse::<i64>().ok()) {
+                zones.insert(id, v.trim().to_string());
             }
             if let Some(k) = k.strip_prefix("X-") {
                 raw.insert(k, v.trim_end());
@@ -109,7 +115,29 @@ impl QuestieDb {
             };
             meta.insert(k.to_string(), value);
         }
-        QuestieDb { meta, version }
+        QuestieDb { meta, zones, version }
+    }
+
+    /// QuestieDB's name for an area (dungeons and sub-zones Blizzard's quest areas lack).
+    pub fn zone_name(&self, id: i64) -> Option<&str> {
+        self.zones.get(&id).map(String::as_str)
+    }
+
+    /// `[978] = 1446, -- Zul'Farrak -> Tanaris` → (978, "Zul'Farrak"); notes after `:` and the parent after `->` dropped.
+    fn zone_names(lua: &str) -> Vec<(i64, String)> {
+        let mut out = Vec::new();
+        for line in lua.lines() {
+            let line = line.trim();
+            let Some(rest) = line.strip_prefix('[') else { continue };
+            let Some((id, rest)) = rest.split_once(']') else { continue };
+            let Ok(id) = id.trim().parse::<i64>() else { continue };
+            let Some((_, comment)) = rest.split_once("--") else { continue };
+            let name = comment.split("->").next().unwrap_or("").split(':').next().unwrap_or("").trim();
+            if id > 0 && !name.is_empty() && !out.iter().any(|(i, _)| *i == id) {
+                out.push((id, name.to_string()));
+            }
+        }
+        out
     }
 
     /// The lines worth caching, in TOC format (about a third of the release's TOC).
@@ -436,7 +464,13 @@ async fn download(http: &Http) -> Result<String, QuestieError> {
         return Err(QuestieError::Format(format!("HTTP {} for the release asset", z.status)));
     }
     let toc = unzip_entry(&z.body, "QuestieDB_Forever.toc")?;
-    let trimmed = QuestieDb::trim(&String::from_utf8_lossy(&toc));
+    let mut trimmed = QuestieDb::trim(&String::from_utf8_lossy(&toc));
+    // zone names (optional: the quest data works without them)
+    if let Ok(lua) = unzip_entry(&z.body, "Zones/areaIdToUiMapId.lua") {
+        for (id, name) in QuestieDb::zone_names(&String::from_utf8_lossy(&lua)) {
+            trimmed.push_str(&format!("## Z-{id}: {name}\n"));
+        }
+    }
     tracing::info!("QuestieDB {} loaded ({} kB kept)", rel["tag_name"].as_str().unwrap_or("?"), trimmed.len() / 1024);
     Ok(trimmed)
 }
@@ -549,6 +583,14 @@ mod tests {
         let trimmed = QuestieDb::trim(&toc());
         assert!(trimmed.contains("X-Quest-1-S-2") && trimmed.contains("X-Item-5-S") && !trimmed.contains("X-Item-5-3"));
         assert_eq!(QuestieDb::parse(&trimmed).quest(2), db.quest(2));
+    }
+
+    #[test]
+    fn zone_names_from_comments() {
+        let lua = "    [0] = 0, -- Existing fail-safe\n    [2257] = 0, -- Deeprun Tram: retain existing display suppression\n    [978] = 1446, -- Zul'Farrak -> Tanaris\n    [978] = 1, -- dup\n";
+        assert_eq!(QuestieDb::zone_names(lua), vec![(2257, "Deeprun Tram".to_string()), (978, "Zul'Farrak".to_string())]);
+        let db = QuestieDb::parse("## Z-978: Zul'Farrak\n");
+        assert_eq!(db.zone_name(978), Some("Zul'Farrak"));
     }
 
     #[test]

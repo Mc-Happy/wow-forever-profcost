@@ -133,3 +133,99 @@ export function difficulty(
   // classic grey threshold: about level/10 + 5 below
   return -d <= Math.floor(level / 10) + 5 ? 'green' : 'grey'
 }
+
+/** Whether a member's level meets a quest's required level. */
+export const reqTone = (rl: number | undefined, level: number): 'req-ok' | 'req-no' =>
+  !rl || level >= rl ? 'req-ok' : 'req-no'
+
+export interface QuestSummary {
+  /** every member has it */
+  together: number
+  /** two or more members have it */
+  shared: number
+  /** someone could still pick it up (now, or once levelled) */
+  joinable: number
+  /** someone is locked behind prerequisites */
+  catchUp: number
+  /** one member has it and nobody else can join */
+  solo: number
+}
+
+export function questSummary(rows: PartyQuestRow[], members: number): QuestSummary {
+  const s: QuestSummary = { together: 0, shared: 0, joinable: 0, catchUp: 0, solo: 0 }
+  for (const r of rows) {
+    if (members > 1 && r.holders === members) s.together++
+    if (r.holders >= 2) s.shared++
+    if (r.status.some((x) => x.state === 'available' || x.state === 'low')) s.joinable++
+    if (r.status.some((x) => x.state === 'locked')) s.catchUp++
+    if (r.holders === 1 && !r.status.some(canJoin)) s.solo++
+  }
+  return s
+}
+
+export interface ZoneGroup {
+  zone: number
+  name: string
+  rows: PartyQuestRow[]
+  together: number
+  joinable: number
+  /** recommended levels: [lowest, highest] */
+  levels: [number, number] | null
+}
+
+/** Quests grouped by zone; zones with the most quests to do together first ("where to go next"). */
+export function zonePlan(rows: PartyQuestRow[], zones: Map<number, string>, members: number): ZoneGroup[] {
+  const by = new Map<number, PartyQuestRow[]>()
+  for (const r of rows) {
+    const z = r.info?.z ?? 0
+    by.set(z, [...(by.get(z) ?? []), r])
+  }
+  return [...by]
+    .map(([zone, rs]) => {
+      const lv = rs.map((r) => r.info?.ql).filter((x): x is number => typeof x === 'number')
+      return {
+        zone,
+        name: zone ? (zones.get(zone) ?? `Zone ${zone}`) : 'Unknown zone',
+        rows: rs,
+        together: rs.filter((r) => members > 1 && r.holders === members).length,
+        joinable: rs.filter((r) => r.status.some((x) => x.state === 'available')).length,
+        levels: lv.length ? ([Math.min(...lv), Math.max(...lv)] as [number, number]) : null,
+      }
+    })
+    .sort(
+      (a, b) =>
+        b.together - a.together ||
+        b.rows.filter((r) => r.holders >= 2).length - a.rows.filter((r) => r.holders >= 2).length ||
+        b.joinable - a.joinable ||
+        b.rows.length - a.rows.length,
+    )
+}
+
+export interface Pickup {
+  /** the quest giver ("?" actor when QuestieDB has none) */
+  actor: QuestActor | null
+  quests: { id: number; name: string; info?: QuestInfo; holders: number }[]
+}
+
+/**
+ * Per member: quests they can pick up right now that someone else already has, grouped by quest giver – a short
+ * pick-up run before heading out together. Givers with the most quests first.
+ */
+export function pickups(members: QuestMember[], rows: PartyQuestRow[]): Pickup[][] {
+  return members.map((_, i) => {
+    const by = new Map<string, Pickup>()
+    for (const r of rows) {
+      if (r.status[i]?.state !== 'available' || r.holders < 1) continue
+      const actor = r.info?.start?.[0] ?? null
+      const key = actor ? `${actor.k}${actor.id}` : '?'
+      const p = by.get(key) ?? { actor, quests: [] }
+      p.quests.push({ id: r.id, name: r.name, ...(r.info ? { info: r.info } : {}), holders: r.holders })
+      by.set(key, p)
+    }
+    return [...by.values()].sort((a, b) => b.quests.length - a.quests.length)
+  })
+}
+
+/** The level colours are judged against: the chosen member's, else the lowest in the party (the practical limit). */
+export const perspectiveLevel = (members: QuestMember[], slug: string): number =>
+  members.find((m) => m.slug === slug)?.level ?? Math.min(...members.map((m) => m.level), 99)

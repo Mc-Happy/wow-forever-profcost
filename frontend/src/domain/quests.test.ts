@@ -5,9 +5,14 @@ import {
   difficulty,
   mergeQuestInfo,
   partyQuests,
+  perspectiveLevel,
+  pickups,
   questChain,
   questStatus,
+  questSummary,
+  reqTone,
   wayCommand,
+  zonePlan,
   type QuestMember,
 } from './quests'
 
@@ -84,5 +89,30 @@ describe('helpers', () => {
       difficulty(35, 40),
       difficulty(20, 40),
     ]).toEqual(['red', 'orange', 'yellow', 'green', 'grey'])
+  })
+})
+
+describe('co-op helpers', () => {
+  const c: QuestMember = { slug: 'c', level: 12, activeQuests: [[2, 'Two']], completedQuests: [1] }
+  const rows = partyQuests([a, b, c], info.quests)
+  it('summarises the party quests', () => {
+    // quest 2: everyone; quest 3: a only, b and c locked behind 2
+    expect(questSummary(rows, 3)).toEqual({ together: 1, shared: 1, joinable: 0, catchUp: 1, solo: 0 })
+  })
+  it('groups by zone, most to do together first', () => {
+    const z = zonePlan(rows, info.zones, 3)
+    expect(z.map((g) => [g.name, g.rows.length, g.together, g.levels])).toEqual([['Unknown zone', 2, 1, [13, 33]]])
+  })
+  it('lists pick-ups per member by quest giver', () => {
+    const giver = { k: 'npc' as const, id: 7, name: 'Gryan', at: [] as [number, number, number][] }
+    const withGiver = new Map(info.quests).set(5, { n: 'Five', start: [giver] })
+    const d: QuestMember = { slug: 'd', level: 20, activeQuests: [[5, 'Five']], completedQuests: [] }
+    const p = pickups([a, d], partyQuests([a, d], withGiver))
+    expect(p[0].map((x) => [x.actor?.name, x.quests.map((q) => q.id)])).toEqual([['Gryan', [5]]])
+    expect(p[1]).toEqual([])
+  })
+  it('colours required levels and picks the perspective level', () => {
+    expect([reqTone(38, 40), reqTone(38, 36), reqTone(undefined, 1)]).toEqual(['req-ok', 'req-no', 'req-ok'])
+    expect([perspectiveLevel([a, c], ''), perspectiveLevel([a, c], 'a')]).toEqual([12, 20])
   })
 })

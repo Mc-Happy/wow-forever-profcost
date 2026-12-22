@@ -18,6 +18,7 @@ const SellersTab = lazy(() => import('./ui/sellers/SellersTab').then((m) => ({ d
 const Roster = lazy(() => import('./ui/party/Roster').then((m) => ({ default: m.Roster })))
 const PartyCrafters = lazy(() => import('./ui/party/Crafters').then((m) => ({ default: m.Crafters })))
 const PartyEnchants = lazy(() => import('./ui/party/PartyEnchants').then((m) => ({ default: m.PartyEnchants })))
+const PartyQuests = lazy(() => import('./ui/party/QuestsPage').then((m) => ({ default: m.QuestsPage })))
 const PartyDungeons = lazy(() => import('./ui/party/Dungeons').then((m) => ({ default: m.Dungeons })))
 const PartyMats = lazy(() => import('./ui/party/MatsKit').then((m) => ({ default: m.MatsKit })))
 const GearTab = lazy(() => import('./ui/gear/GearTab').then((m) => ({ default: m.GearTab })))
@@ -166,6 +167,9 @@ export default function App() {
         </div>
         <div className="tabpane" id="tab-partyMats" hidden={tab !== 'partyMats'}>
           {pane('partyMats', <PartyMats />)}
+        </div>
+        <div className="tabpane" id="tab-partyQuests" hidden={tab !== 'partyQuests'}>
+          {pane('partyQuests', <PartyQuests />)}
         </div>
         <div className="tabpane" id="tab-partyDungeons" hidden={tab !== 'partyDungeons'}>
           {pane('partyDungeons', <PartyDungeons />)}

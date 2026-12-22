@@ -369,8 +369,13 @@ async fn quest_info(app: &App, bundle: &Value) -> Option<Value> {
         }
     }
     let areas = quest_areas(app).await.unwrap_or_default();
-    let names: serde_json::Map<String, Value> =
-        zones.iter().filter_map(|z| Some((z.to_string(), areas.get(&z.to_string())?.clone()))).collect();
+    let names: serde_json::Map<String, Value> = zones
+        .iter()
+        .filter_map(|z| {
+            let name = areas.get(&z.to_string()).cloned().or_else(|| db.zone_name(*z).map(Value::from))?;
+            Some((z.to_string(), name))
+        })
+        .collect();
     Some(json!({"quests": quests, "zones": names, "source": format!("QuestieDB {}", db.version)}))
 }
 
