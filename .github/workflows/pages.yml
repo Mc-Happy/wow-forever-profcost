@@ -1,12 +1,10 @@
-# Hourly static build of the site for GitHub Pages.
+# Hourly static build of the site for GitHub Pages. The timing lives in heartbeat.yml (GitHub's own cron
+# skipped most slots), which dispatches this workflow at :24 hourly and :50 for 11-22 UTC.
 # Collector state (*_state.json, *_state.<house>.json, cache/) lives in the Actions cache only - it is never committed.
 # API keys come from repository secrets and are only exposed to the build step.
 name: Build & deploy site
 
 on:
-  schedule:
-    - cron: "24 * * * *"      # hourly all day, off the top of the hour (Blizzard publishes ~hourly); keeps snapshot gaps < 2.5h (MAX_GAP_H) for sell-through
-    - cron: "50 11-22 * * *"  # extra run 12:53-23:53 CET (cron is UTC; an hour later under CEST): fresher data in the busy hours
   workflow_dispatch:
     inputs:
       reset_activity:

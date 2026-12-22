@@ -1,0 +1,60 @@
+# Keeps the Pages build on time. GitHub's `schedule:` trigger is best-effort and often skips hours (measured: 4-9 of
+# ~36 slots a day), and a snapshot gap > MAX_GAP_H (2.5h) resets sell-through tracking. So the timing lives here:
+# a long-running ticker dispatches pages.yml at each slot, then dispatches itself to hand over before the 6h job limit.
+# workflow_dispatch via GITHUB_TOKEN is the documented exception that does start new runs. No checkout, no secrets.
+name: Heartbeat
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */3 * * *"    # restarter only: if the chain ever dies, any one of these that fires revives it
+
+permissions:
+  actions: write              # gh workflow run / gh run list - nothing else
+
+concurrency:
+  group: heartbeat            # one live ticker; a cron restarter waits (pending) and is replaced by the self-dispatch
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Dispatch pages.yml at :24 hourly, plus :50 for 11-22 UTC
+        run: |
+          set -u
+          deadline=$(( $(date -u +%s) + 340 * 60 ))
+          next_slot() {   # first slot more than 5s from now
+            local now base off hs h m t
+            now=$(date -u +%s); base=$(( now / 3600 * 3600 ))
+            for off in 0 3600 7200; do
+              hs=$(( base + off )); h=$(( 10#$(date -u -d "@$hs" +%H) ))
+              for m in 24 50; do
+                if [ "$m" = 50 ] && { [ "$h" -lt 11 ] || [ "$h" -gt 22 ]; }; then continue; fi
+                t=$(( hs + m * 60 ))
+                if [ "$t" -gt $(( now + 5 )) ]; then echo "$t"; return; fi
+              done
+            done
+          }
+          while :; do
+            t=$(next_slot)
+            if [ "$t" -gt "$deadline" ]; then echo "next slot $(date -u -d "@$t" +%H:%M) is past this ticker's budget - handing over"; break; fi
+            echo "sleeping until $(date -u -d "@$t" '+%F %H:%M') UTC"
+            sleep $(( t - $(date -u +%s) ))
+            busy=$(gh run list -R "$REPO" -w pages.yml -L 10 --json status \
+                     --jq '[.[] | select(.status != "completed")] | length' || echo 0)
+            if [ "${busy:-0}" -gt 0 ]; then
+              echo "$(date -u +%H:%M) pages.yml already queued/running - skip"
+            else
+              gh workflow run pages.yml -R "$REPO" --ref main && echo "$(date -u +%H:%M) dispatched pages.yml" \
+                || echo "::warning::dispatch failed at $(date -u +%H:%M)"
+            fi
+          done
+
+      - name: Hand over to the next ticker
+        if: always()
+        run: gh workflow run heartbeat.yml -R "$REPO" --ref main
