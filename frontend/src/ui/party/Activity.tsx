@@ -15,13 +15,16 @@ import {
   nextMilestone,
   partyRaces,
   playedDays,
+  sessions,
   slotLabel,
+  withSlot,
   xpPace,
   type FeedItem,
   type HistEntry,
   type HistEvent,
   type HistLog,
   type Race,
+  type Session,
 } from '../../domain/history'
 import { useCharGq } from '../../state/gearquest'
 import { useHistory } from '../../state/history'
@@ -64,25 +67,43 @@ function GearName({ e, id, name }: { e: HistEntry | undefined; id: number; name:
   )
 }
 
-/** Gear score before → after a gear change (the class's GearQuest lists at that entry's level). */
-function GsChip({ c, log, at }: { c: Character; log: HistLog; at: number }) {
+/** Gear score from `a` → `b` (the class's GearQuest lists at each entry's level). */
+function GsChip({ c, a, b, tip }: { c: Character; a: HistEntry; b: HistEntry; tip: string }) {
   const gq = useCharGq(c)
   const d = useMemo(() => {
-    if (!gq.ctx || at < 1) return null
-    const [a, b] = [log.entries[at - 1], log.entries[at]]
+    if (!gq.ctx) return null
     const score = (e: HistEntry) => gearScore({ ...gq.ctx!, level: e.lvl }, charAt(c, e), gq.tips).score
     return score(b) - score(a)
-  }, [gq.ctx, gq.tips, c, log, at])
+  }, [gq.ctx, gq.tips, c, a, b])
   if (d == null || Math.abs(d) < 0.05) return null
   return (
-    <span
-      className={`tag ${d > 0 ? 'good' : 'bad'} gs-chip`}
-      data-tip-text="GearQuest gear score change (0–100) from this swap, at the level it happened"
-    >
+    <span className={`tag ${d > 0 ? 'good' : 'bad'} gs-chip`} data-tip-text={tip}>
       GS {d > 0 ? '+' : ''}
       {d.toFixed(1)}
     </span>
   )
+}
+
+const TOTAL_TIP = 'GearQuest gear score change (0–100) from this snapshot, at the level it happened'
+const SESSION_TIP =
+  'GearQuest gear score change (0–100) over the whole session. The per-item numbers can differ a little from the sum: a level-up shifts the lists and weapons score as one set.'
+const ITEM_TIP = 'GearQuest gear score change (0–100) from this item alone, at the level it happened'
+
+/** The snapshot total (the entry against the one before it). */
+function TotalGs({ c, log, at, tip = TOTAL_TIP }: { c: Character; log: HistLog; at: number; tip?: string }) {
+  if (at < 1 || !log.entries[at]) return null
+  return <GsChip c={c} a={log.entries[at - 1]} b={log.entries[at]} tip={tip} />
+}
+
+/** One slot's share: the previous gear with only this slot swapped. */
+function SlotGs({ c, log, at, slot }: { c: Character; log: HistLog; at: number; slot: string }) {
+  const pair = useMemo(() => {
+    if (at < 1 || !log.entries[at]) return null
+    const [prev, e] = [log.entries[at - 1], log.entries[at]]
+    return { a: { ...prev, lvl: e.lvl }, b: withSlot(prev, e, slot) }
+  }, [log, at, slot])
+  if (!pair) return null
+  return <GsChip c={c} a={pair.a} b={pair.b} tip={ITEM_TIP} />
 }
 
 const MILESTONE = { mount: '🐎 mount time', cap: '🏆 max level' } as const
@@ -101,7 +122,20 @@ function RaceNote({ race }: { race: Race | undefined }) {
   )
 }
 
-function EventText({ it, c, log, race }: { it: FeedItem; c: Character; log: HistLog; race?: Race }) {
+function EventText({
+  it,
+  c,
+  log,
+  race,
+  inSession = false,
+}: {
+  it: FeedItem
+  c: Character
+  log: HistLog
+  race?: Race
+  /** inside a multi-event session: gear lines show their own share (the header has the total) */
+  inSession?: boolean
+}) {
   const ev: HistEvent = it.ev
   const e = it.at >= 0 ? log.entries[it.at] : undefined
   const prev = it.at > 0 ? log.entries[it.at - 1] : undefined
@@ -123,7 +157,8 @@ function EventText({ it, c, log, race }: { it: FeedItem; c: Character; log: Hist
               (was <GearName e={prev} id={ev.from[0]} name={ev.from[1]} />)
             </span>
           ) : null}{' '}
-          {ev.epic ? <span className="tag good">💜 first epic</span> : null} <GsChip c={c} log={log} at={it.at} />
+          {ev.epic ? <span className="tag good">💜 first epic</span> : null}{' '}
+          {inSession ? <SlotGs c={c} log={log} at={it.at} slot={ev.slot} /> : <TotalGs c={c} log={log} at={it.at} />}
         </>
       ) : (
         <>unequipped {slotLabel(ev.slot).toLowerCase()}</>
@@ -315,7 +350,15 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
   const races = useMemo(() => partyRaces(logs, (s) => logs.find((l) => l.slug === s)?.c.name ?? s), [logs])
   const all = feed(who ? logs.filter((l) => l.slug === who) : logs)
   const items = all.filter((it) => groups.has(KIND_GROUP[it.ev.k]))
-  const shown = items.slice(0, limit)
+  const grouped = sessions(items)
+  // whole sessions, up to `limit` events (at least one session)
+  const shown: Session[] = []
+  let count = 0
+  for (const s of grouped) {
+    if (shown.length && count + s.items.length > limit) break
+    shown.push(s)
+    count += s.items.length
+  }
   const toggle = (g: Group) => {
     const next = new Set(groups)
     if (next.has(g)) next.delete(g)
@@ -360,21 +403,48 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
           <div key={g.day} className="act-day">
             <h4>{g.day}</h4>
             <ul>
-              {g.items.map((it, i) => {
-                const l = bySlug.get(it.slug)!
+              {g.items.map((s) => {
+                const l = bySlug.get(s.slug)!
+                const isNew = s.t > since && since ? ' new' : ''
+                const who = <b style={{ color: classColor(l.c.classId) }}>{l.c.name}</b>
+                const race = races.get(`${s.slug}|${s.t}`)
+                if (s.items.length === 1) {
+                  const it = s.items[0]
+                  return (
+                    <li key={`${s.slug}-${s.t}`} className={`act-${it.ev.k}${isNew}`}>
+                      <span className="act-time muted">{time(it.t)}</span>
+                      <span className="act-icon" aria-hidden="true">
+                        {ICON[it.ev.k]}
+                      </span>
+                      <span className="act-text">
+                        {who} <EventText it={it} c={l.c} log={l.log} race={race} />
+                      </span>
+                    </li>
+                  )
+                }
+                const hasGear = s.items.some((it) => it.ev.k === 'gear')
                 return (
-                  <li
-                    key={`${it.slug}-${it.t}-${i}`}
-                    className={`act-${it.ev.k}${it.t > since && since ? ' new' : ''}`}
-                  >
-                    <span className="act-time muted">{time(it.t)}</span>
+                  <li key={`${s.slug}-${s.t}`} className={`act-session${isNew}`}>
+                    <span className="act-time muted">{time(s.t)}</span>
                     <span className="act-icon" aria-hidden="true">
-                      {ICON[it.ev.k]}
+                      ◆
                     </span>
                     <span className="act-text">
-                      <b style={{ color: classColor(l.c.classId) }}>{l.c.name}</b>{' '}
-                      <EventText it={it} c={l.c} log={l.log} race={races.get(`${it.slug}|${it.t}`)} />
+                      {who} <span className="muted">· {s.items.length} changes</span>{' '}
+                      {hasGear ? <TotalGs c={l.c} log={l.log} at={s.at} tip={SESSION_TIP} /> : null}
                     </span>
+                    <ul>
+                      {s.items.map((it, i) => (
+                        <li key={i} className={`act-${it.ev.k}`}>
+                          <span className="act-icon" aria-hidden="true">
+                            {ICON[it.ev.k]}
+                          </span>
+                          <span className="act-text">
+                            <EventText it={it} c={l.c} log={l.log} race={race} inSession />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
                   </li>
                 )
               })}
@@ -382,9 +452,9 @@ export function ActivityFeed({ logs, since }: { logs: { slug: string; c: Charact
           </div>
         ))
       )}
-      {items.length > limit ? (
-        <button type="button" className="linkish" onClick={() => setLimit(limit + 50)}>
-          Show older ({items.length - limit} more)
+      {items.length > count ? (
+        <button type="button" className="linkish" onClick={() => setLimit(count + 50)}>
+          Show older ({items.length - count} more)
         </button>
       ) : null}
     </section>

@@ -17,6 +17,9 @@ import {
   levelSeries,
   newSince,
   nextMilestone,
+  sessions,
+  withSlot,
+  type FeedItem,
   type HistLog,
 } from './history'
 import type { Character } from './character'
@@ -67,6 +70,39 @@ describe('history', () => {
     expect(feed([{ slug: 'a', log }], T0 + 2 * D)).toHaveLength(3)
     expect(newSince([{ slug: 'a', log }], T0 + 2 * D).get('a')).toBe(3)
     expect(byDay(f)).toHaveLength(2)
+  })
+
+  it("groups a member's snapshot into one session", () => {
+    const f = feed([{ slug: 'a', log }])
+    const s = sessions(f)
+    expect(s.map((x) => [x.t, x.at, x.items.length])).toEqual([
+      [T0 + 3 * D, 2, 3],
+      [T0 + D, 1, 1],
+    ])
+    expect(byDay(s)).toHaveLength(2)
+    // two members recorded in the same run stay apart; pulse-only items keep at = -1 until an entry item joins
+    const it = (slug: string, t: number, at: number): FeedItem => ({
+      slug,
+      t,
+      at,
+      ev: { k: 'quests', n: 1, names: [] },
+    })
+    const mixed = sessions([it('a', 9, -1), it('b', 9, 4), it('a', 9, 3), it('a', 5, -1)])
+    expect(mixed.map((x) => [x.slug, x.t, x.at, x.items.length])).toEqual([
+      ['a', 9, 3, 2],
+      ['b', 9, 4, 1],
+      ['a', 5, -1, 1],
+    ])
+  })
+
+  it('swaps a single slot between two entries', () => {
+    const chest = { ...gear(7, 'Vest'), slot: { type: 'CHEST', name: 'Chest' } }
+    const prev = { t: 1, lvl: 30, spec: [], gear: [gear(1, 'Cap')], prof: {} }
+    const next = { t: 2, lvl: 31, spec: [], gear: [gear(2, 'Helm'), chest], prof: {} }
+    const one = withSlot(prev, next, 'CHEST')
+    expect([one.lvl, one.gear.map((g) => g.item?.id)]).toEqual([31, [1, 7]])
+    expect(withSlot(prev, next, 'HEAD').gear.map((g) => g.item?.id)).toEqual([2])
+    expect(withSlot(prev, { ...next, gear: [] }, 'HEAD').gear).toEqual([])
   })
 
   it('rebuilds the gear and the character at an entry', () => {

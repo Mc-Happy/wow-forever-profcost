@@ -222,9 +222,43 @@ export function partyRaces(logs: { slug: string; log: HistLog }[], name: (slug: 
   return out
 }
 
-/** Feed items grouped by local calendar day (newest day first). */
-export function byDay(items: FeedItem[]): { day: string; items: FeedItem[] }[] {
-  const groups = new Map<string, FeedItem[]>()
+/** A member's events from one snapshot (one play session, usually seen after logout). */
+export interface Session {
+  slug: string
+  /** epoch seconds */
+  t: number
+  /** the log entry the snapshot added (-1 when only pulse events came with it) */
+  at: number
+  items: FeedItem[]
+}
+
+/**
+ * Feed items grouped per member and snapshot time, in order of first appearance (so newest first). Keyed, not by
+ * adjacency: members recorded in the same hourly run share a time.
+ */
+export function sessions(items: FeedItem[]): Session[] {
+  const m = new Map<string, Session>()
+  for (const it of items) {
+    const k = `${it.slug}|${it.t}`
+    const s = m.get(k)
+    if (s) {
+      s.items.push(it)
+      if (s.at < 0) s.at = it.at
+    } else m.set(k, { slug: it.slug, t: it.t, at: it.at, items: [it] })
+  }
+  return [...m.values()]
+}
+
+/** `prev` with only `slot` swapped for what `next` wears there (removed when `next` has none), at `next`'s level. */
+export function withSlot(prev: HistEntry, next: HistEntry, slot: string): HistEntry {
+  const put = next.gear.find((g) => g.slot?.type === slot)
+  const gear = prev.gear.filter((g) => g.slot?.type !== slot)
+  return { ...prev, lvl: next.lvl, gear: put ? [...gear, put] : gear }
+}
+
+/** Feed items (or sessions) grouped by local calendar day (newest day first). */
+export function byDay<T extends { t: number }>(items: T[]): { day: string; items: T[] }[] {
+  const groups = new Map<string, T[]>()
   for (const it of items) {
     const day = new Date(it.t * 1000).toLocaleDateString(undefined, {
       weekday: 'short',

@@ -293,6 +293,20 @@ tr.audit-wrong td:first-child {
   padding: 3px 6px;
   border-radius: 6px;
 }
+.act-day li.act-session {
+  align-items: start;
+}
+.act-day li.act-session > ul {
+  grid-column: 2 / -1;
+  margin: 2px 0 2px 8px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--ivory-2) 30%, transparent);
+  gap: 2px;
+}
+.act-day li.act-session > ul > li {
+  grid-template-columns: 18px minmax(0, 1fr);
+  padding: 1px 4px;
+}
 .act-day li.new {
   background: color-mix(in srgb, var(--sand) 10%, transparent);
 }
