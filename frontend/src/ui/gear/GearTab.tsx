@@ -47,7 +47,6 @@ import {
   KIND_LABEL,
   reachOf,
   readFilter,
-  SOURCE_KINDS,
   sourceKind,
   type BlockerHit,
   type GearFilter,
@@ -71,8 +70,8 @@ import { ls } from '../../state/storage'
 import { useSortable } from '../useSortable'
 import { WatchStar } from '../watch/WatchStar'
 
-/** Nothing switched off and nothing hidden: the lists as they are. */
-const isDefaultFilterOff = (g: GearFilter) => !g.off.length && !g.hide.length
+/** Nothing hidden: the lists as they are. */
+const isFilterOff = (g: GearFilter) => !g.hide.length
 
 const SHOWN_KEY = 'profcost.gqShown'
 const FILTER_KEY = 'profcost.gqFilter'
@@ -1136,9 +1135,8 @@ export function GearTab() {
   }, [gq.d, char, qlv, infoVer])
   const slots = useMemo(() => {
     if (!char || !gq.ctx || !gq.score) return []
-    if (!src || isDefaultFilterOff(filter)) return allSlots
-    const keep = (p: GqPick, f: GqFact | null) =>
-      !filter.off.includes(src.kind(p.id, f)) && !src.blockers(p.id, f).some((b) => filter.hide.includes(b.kind))
+    if (!src || isFilterOff(filter)) return allSlots
+    const keep = (p: GqPick, f: GqFact | null) => !src.blockers(p.id, f).some((b) => filter.hide.includes(b.kind))
     return slotUpgrades(gq.ctx, char, gq.tips, level, keep)
   }, [char, gq.ctx, gq.score, gq.tips, level, src, filter, allSlots])
   const hiddenTotal = slots.reduce((n, s) => n + s.hidden, 0)
@@ -1260,28 +1258,6 @@ export function GearTab() {
             {gq.d ? (
               <>
                 <div className="ph-row">
-                  <span className="ph-label">Sources</span>
-                  <div className="ph-fields">
-                    <div className="fchips gq-fchips" role="group" aria-label="Item sources to list">
-                      {SOURCE_KINDS.map((k) => (
-                        <label key={k} className="fchip">
-                          <input
-                            type="checkbox"
-                            checked={!filter.off.includes(k)}
-                            onChange={(e) =>
-                              setFilter({
-                                ...filter,
-                                off: e.target.checked ? filter.off.filter((x) => x !== k) : [...filter.off, k],
-                              })
-                            }
-                          />
-                          {KIND_LABEL[k]}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <div className="ph-row">
                   <span className="ph-label">Hide</span>
                   <div className="ph-fields">
                     {BLOCKERS.map((b) => (
@@ -1303,7 +1279,7 @@ export function GearTab() {
                     {hiddenTotal ? (
                       <span
                         className="small muted"
-                        data-tip-text="List rows left out by the source chips and switches (at this level)"
+                        data-tip-text="List rows left out by these switches (at this level)"
                       >
                         {hiddenTotal} hidden
                       </span>

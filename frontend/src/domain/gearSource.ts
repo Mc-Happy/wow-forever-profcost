@@ -18,21 +18,6 @@ export type SourceKind =
   | 'rare'
   | 'other'
 
-export const SOURCE_KINDS: SourceKind[] = [
-  'quest',
-  'dungeonQuest',
-  'dungeonDrop',
-  'raid',
-  'vendorGold',
-  'vendorHonor',
-  'vendorFavor',
-  'vendorRep',
-  'crafted',
-  'worldDrop',
-  'rare',
-  'other',
-]
-
 export const KIND_LABEL: Record<SourceKind, string> = {
   quest: 'Quest',
   dungeonQuest: 'Dungeon quest',
@@ -174,25 +159,22 @@ export function blockersOf(f: GqFact | null, id: number, kind: SourceKind, r: Re
 // ---------------------------------------------------------------- the filter
 
 export interface GearFilter {
-  /** source kinds switched off */
-  off: SourceKind[]
   /** blockers that hide an item */
   hide: Blocker[]
 }
 
-export const DEFAULT_FILTER: GearFilter = { off: [], hide: [...BLOCKERS] }
+export const DEFAULT_FILTER: GearFilter = { hide: [...BLOCKERS] }
 
 /** A stored filter, tolerant of junk / older shapes. */
 export function readFilter(raw: string | null | undefined): GearFilter {
   try {
     const v = JSON.parse(raw ?? '') as Partial<GearFilter>
     return {
-      off: (Array.isArray(v.off) ? v.off : []).filter((k): k is SourceKind => SOURCE_KINDS.includes(k)),
       hide: Array.isArray(v.hide) ? v.hide.filter((k): k is Blocker => BLOCKERS.includes(k)) : [...BLOCKERS],
     }
   } catch {
-    return { off: [], hide: [...BLOCKERS] }
+    return { hide: [...BLOCKERS] }
   }
 }
 
-export const isDefaultFilter = (g: GearFilter) => !g.off.length && BLOCKERS.every((b) => g.hide.includes(b))
+export const isDefaultFilter = (g: GearFilter) => BLOCKERS.every((b) => g.hide.includes(b))

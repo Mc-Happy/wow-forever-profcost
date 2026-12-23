@@ -165,9 +165,6 @@
   background: rgba(255, 122, 122, 0.1);
   color: var(--bad);
 }
-.gq-fchips {
-  flex-wrap: wrap;
-}
 .gq-list {
   list-style: none;
   margin: 4px 0;

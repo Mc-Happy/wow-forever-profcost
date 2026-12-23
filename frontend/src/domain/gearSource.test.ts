@@ -112,7 +112,8 @@ describe('blockersOf', () => {
 
 describe('readFilter', () => {
   it('defaults to everything listed and every blocker hidden; ignores junk', () => {
-    expect(readFilter(null)).toEqual({ off: [], hide: ['honor', 'rep', 'raid', 'bop', 'done'] })
-    expect(readFilter('{"off":["quest","nope"],"hide":["rep","x"]}')).toEqual({ off: ['quest'], hide: ['rep'] })
+    expect(readFilter(null)).toEqual({ hide: ['honor', 'rep', 'raid', 'bop', 'done'] })
+    // an older filter with source chips: those are dropped
+    expect(readFilter('{"off":["quest","nope"],"hide":["rep","x"]}')).toEqual({ hide: ['rep'] })
   })
 })
