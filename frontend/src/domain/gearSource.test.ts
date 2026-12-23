@@ -33,6 +33,25 @@ describe('sourceKind', () => {
     expect(sourceKind(fact({ sourceType: 'vendor', pvpRank: 'Sergeant (Rank 3)' }), 6, d)).toBe('vendorHonor')
     expect(sourceKind(fact({ sourceType: 'vendor', reqRep: ['The Defilers', 'Honored'] }), 7, d)).toBe('vendorRep')
     expect(sourceKind(fact({ sourceType: 'vendor', instructions: 'Bought from Lara.' }), 8, d)).toBe('vendorGold')
+    const favor = fact({
+      sourceType: 'vendor',
+      profession: 'Blacksmithing',
+      instructions:
+        'You can buy the recipe from Gor’mak at the Durotar Supply and Logistics camp northwest of the Crossroads in The Barrens, or from Stondry Darkhammer at the Azeroth Commerce Authority camp at Three Corners in Redridge Mountains.',
+    })
+    expect(sourceKind(favor, 13, d)).toBe('vendorFavor')
+    expect(
+      blockersOf(
+        favor,
+        50,
+        'vendorFavor',
+        reachOf(
+          { professions: [] },
+          () => true,
+          () => null,
+        ),
+      ),
+    ).toEqual([{ kind: 'bop', why: 'BoP · needs Blacksmithing' }])
     expect(sourceKind(fact({ sourceType: 'profession' }), 9, d)).toBe('crafted')
     expect(sourceKind(fact({ sourceType: 'fishing' }), 10, d)).toBe('other')
     // not on the addon's instance-reward list, but filed in a dungeon

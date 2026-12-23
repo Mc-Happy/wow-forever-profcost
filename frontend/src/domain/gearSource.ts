@@ -11,6 +11,7 @@ export type SourceKind =
   | 'raid'
   | 'vendorGold'
   | 'vendorHonor'
+  | 'vendorFavor'
   | 'vendorRep'
   | 'crafted'
   | 'worldDrop'
@@ -24,6 +25,7 @@ export const SOURCE_KINDS: SourceKind[] = [
   'raid',
   'vendorGold',
   'vendorHonor',
+  'vendorFavor',
   'vendorRep',
   'crafted',
   'worldDrop',
@@ -38,6 +40,7 @@ export const KIND_LABEL: Record<SourceKind, string> = {
   raid: 'Raid',
   vendorGold: 'Vendor · gold',
   vendorHonor: 'Vendor · honor',
+  vendorFavor: 'Vendor · favor',
   vendorRep: 'Vendor · rep',
   crafted: 'Crafted',
   worldDrop: 'World drop',
@@ -47,6 +50,11 @@ export const KIND_LABEL: Record<SourceKind, string> = {
 
 const RAID_NAMES = [...RAIDS]
 const HONOR = /Honor Points|Marks? of Honor/i
+
+/** Forever's Merchant Favor camps (Durotar Supply and Logistics / Azeroth Commerce Authority) sell recipes for favor. */
+const FAVOR = /Merchant Favor|Supply and Logistics|Commerce Authority/i
+
+export const isFavor = (f: GqFact) => f.sourceType === 'vendor' && FAVOR.test(f.instructions)
 
 export const isHonor = (f: GqFact) => !!f.pvpRank || (f.sourceType === 'vendor' && HONOR.test(f.instructions))
 
@@ -64,7 +72,7 @@ export function sourceKind(f: GqFact | null, id: number, d: GqData, dungeons?: S
     case 'quest_reward':
       return 'quest'
     case 'vendor':
-      return isHonor(f) ? 'vendorHonor' : f.reqRep ? 'vendorRep' : 'vendorGold'
+      return isHonor(f) ? 'vendorHonor' : isFavor(f) ? 'vendorFavor' : f.reqRep ? 'vendorRep' : 'vendorGold'
     case 'profession':
       return 'crafted'
     case 'world_drop':
@@ -95,7 +103,7 @@ export const BLOCKER_TIP: Record<Blocker, string> = {
   honor: 'Bought with Honor Points and Marks of Honor (battlegrounds), or needs a PvP rank',
   rep: 'The vendor needs a reputation standing this character doesn’t have yet',
   raid: 'Drops in (or is a quest reward of) a 20 / 40-player raid',
-  bop: 'Crafted, binds on pickup, and needs a profession this character doesn’t have',
+  bop: 'Crafted (or made from a Merchant Favor recipe), binds on pickup, and needs a profession this character doesn’t have',
   done: 'A reward of a quest this character has already turned in',
 }
 
@@ -148,7 +156,13 @@ export function blockersOf(f: GqFact | null, id: number, kind: SourceKind, r: Re
       out.push({ kind: 'rep', why: `needs ${standing} · ${faction} (you: ${STANDINGS[have] ?? 'Neutral'})` })
   }
   if (kind === 'raid') out.push({ kind: 'raid', why: 'raid' })
-  if (kind === 'crafted' && f.profession && !r.professions.has(f.profession) && r.bop(id) === true)
+  // favor vendors sell the recipe: the item is crafted too
+  if (
+    (kind === 'crafted' || kind === 'vendorFavor') &&
+    f.profession &&
+    !r.professions.has(f.profession) &&
+    r.bop(id) === true
+  )
     out.push({ kind: 'bop', why: `BoP · needs ${f.profession}` })
   if (f.questName && (kind === 'quest' || kind === 'dungeonQuest' || kind === 'raid')) {
     const ids = r.questIds(f.questName)

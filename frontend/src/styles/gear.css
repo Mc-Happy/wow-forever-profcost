@@ -137,6 +137,10 @@
   background: rgba(95, 208, 224, 0.14);
   color: var(--glow);
 }
+.gq-src-tag.kind-vendorFavor {
+  background: rgba(198, 175, 141, 0.16);
+  color: var(--sand);
+}
 .gq-src-tag.kind-vendorHonor,
 .gq-src-tag.kind-raid {
   background: rgba(183, 124, 255, 0.14);

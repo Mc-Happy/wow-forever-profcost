@@ -1070,7 +1070,7 @@ export function GearTab() {
     const ids = new Set<number>()
     for (const s of allSlots)
       for (const u of [...s.rows, ...(s.longTerm ? [s.longTerm] : [])])
-        if (u.fact?.sourceType === 'profession' && u.fact.profession && !mine.has(u.fact.profession)) ids.add(u.pick.id)
+        if (u.fact?.profession && !mine.has(u.fact.profession)) ids.add(u.pick.id)
     const todo = [...ids].filter((id) => !store.infos.has(id))
     if (!todo.length) return
     let live = true
